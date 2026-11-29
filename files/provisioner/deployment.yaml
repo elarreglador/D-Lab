@@ -40,6 +40,9 @@ spec:
               value: elarreglador.eu
             - name: PORT
               value: "8080"
+            # Los artefactos grandes van por NFSv4 (PVC), nunca por ConfigMap/binaryData.
+            - name: ARTIFACT_PVC
+              value: nfs-storage-root
           ports:
             - name: http
               containerPort: 8080
@@ -66,6 +69,8 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: artifacts
+              mountPath: /artifacts
           readinessProbe:
             httpGet:
               path: /healthz
@@ -83,4 +88,9 @@ spec:
           configMap:
             name: provisioner-code
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 256Mi
+        # Directorio creado por deploy-provisioner.sh con owner 10001:10001.
+        - name: artifacts
+          persistentVolumeClaim:
+            claimName: nfs-storage-root

@@ -37,24 +37,39 @@ set -a
 set +a
 : "${PROVISION_API_TOKEN:?PROVISION_API_TOKEN no definida en $ENV_FILE}"
 
-echo "[1/6] Namespaces..."
+echo "[1/7] Namespaces..."
 cat "$DG/namespace.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 
 echo
-echo "[2/6] Validando manifiestos con --dry-run=server..."
+echo "[2/7] PV/PVC NFSv4 y directorio de artefactos (idempotente)..."
+# La raíz de /vol-storage es root:root 755. Un Job efímero crea el subdirectorio
+# y lo entrega a 10001:10001 (UID del API y de los pods web). El Job es inmutable:
+# se borra ANTES de validar, para que un Apply fallido no bloquee el siguiente.
+ssh "$KUBECTL_HOST" "kubectl -n provisioner delete job init-artifact-dir --ignore-not-found --wait=false"
+for f in nfs-volumes.yaml init-artifact-dir.yaml; do
+  printf '  -> validando %s ... ' "$f"
+  cat "$DG/$f" | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -"
+done
+cat "$DG/nfs-volumes.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+cat "$DG/init-artifact-dir.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+ssh "$KUBECTL_HOST" "kubectl -n provisioner wait --for=condition=complete job/init-artifact-dir --timeout=120s"
+ssh "$KUBECTL_HOST" "kubectl -n provisioner delete job init-artifact-dir --ignore-not-found --wait=false"
+
+echo
+echo "[3/7] Validando manifiestos con --dry-run=server..."
 for f in $MANIFESTS; do
   printf '  -> %s ... ' "$f"
   cat "$DG/$f" | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -"
 done
 
 echo
-echo "[3/6] Secret provisioner-auth (por stdin) en provisioner y opencode..."
+echo "[4/7] Secret provisioner-auth (por stdin) en provisioner y opencode..."
 for ns in provisioner opencode; do
   cat "$ENV_FILE" | ssh "$KUBECTL_HOST" "kubectl -n $ns create secret generic provisioner-auth --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -"
 done
 
 echo
-echo "[4/6] Aplicando manifiestos..."
+echo "[5/7] Aplicando manifiestos..."
 for f in $MANIFESTS; do
   printf '  -> %s\n' "$f"
   cat "$DG/$f" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
@@ -64,11 +79,11 @@ echo
 # api.py se monta con subPath: kubelet no refresca el fichero. La anotación con
 # el hash del ConfigMap provoca el rollout solo cuando cambia el código.
 CODE_SUM="$(sha256sum "$DG/configmap.yaml" | cut -d' ' -f1)"
-echo "[5/6] Rollout si cambió api.py (sha256 $CODE_SUM)..."
+echo "[6/7] Rollout si cambió api.py (sha256 $CODE_SUM)..."
 ssh "$KUBECTL_HOST" "kubectl -n provisioner patch deployment provisioner --type=merge -p '{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"provisioner.code.sha256\":\"$CODE_SUM\"}}}}}'"
 
 echo
-echo "[6/6] Esperando Deployment y comprobando salud..."
+echo "[7/7] Esperando Deployment y comprobando salud..."
 ssh "$KUBECTL_HOST" "kubectl -n provisioner rollout status deploy/provisioner --timeout=300s"
 ssh "$KUBECTL_HOST" "kubectl -n provisioner exec deploy/provisioner -- wget -qO- http://127.0.0.1:8080/healthz"
 

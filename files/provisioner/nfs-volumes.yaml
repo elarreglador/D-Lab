@@ -1,0 +1,68 @@
+# Dos PV estáticos sobre la MISMA exportación NFSv4 (GlusterFS vía NFS-Ganesha).
+# Un PVC sólo se puede montar en su namespace; como el API vive en 'provisioner'
+# y los pods web en 'projects', hacen falta dos PV/PVC apuntando al mismo path.
+# mountOptions nfsvers=4.0 es obligatorio: el montaje directo `nfs:` de un pod
+# usa el default del kernel y falla con "mount system call failed" (v3).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-provisioner-nfs-root-api
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.0
+    - minorversion=0
+  nfs:
+    server: 192.168.1.30
+    path: /vol-storage
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-storage-root
+  namespace: provisioner
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: pv-provisioner-nfs-root-api
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-provisioner-nfs-root-projects
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.0
+    - minorversion=0
+  nfs:
+    server: 192.168.1.30
+    path: /vol-storage
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-storage-root
+  namespace: projects
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: pv-provisioner-nfs-root-projects
+  resources:
+    requests:
+      storage: 10Gi

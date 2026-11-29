@@ -14,8 +14,11 @@ data:
     import json
     import os
     import re
+    import shutil
     import ssl
     import tarfile
+    import tempfile
+    import threading
     import time
     import urllib.error
     import urllib.parse
@@ -30,24 +33,47 @@ data:
     CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
     K8S_HOST = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
     K8S_PORT = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
-    # binaryData se infla ~4/3 en base64 y etcd limita el objeto a ~1,5 MiB.
-    MAX_WEB_BYTES = 700 * 1024
-    MAX_WEB_FILE_BYTES = 256 * 1024
-    MAX_WEB_FILES = 200
+    # El artefacto grande NO va en un ConfigMap: binaryData infla ~4/3 en base64
+    # y etcd limita el objeto a ~1,5 MiB. Vive en la exportación NFS y los pods
+    # web la montan read-only con subPath (sin token ni egress en 'projects').
+    ARTIFACT_ROOT = "/artifacts/provisioner-artifacts"
+    # PVC estático nfs-storage-root (NFSv4) en 'projects'; el de 'provisioner'
+    # es el mismo path montado en /artifacts. subPath: provisioner-artifacts/<name>.
+    ARTIFACT_CLAIM = os.environ.get("ARTIFACT_PVC", "nfs-storage-root")
+
+    MAX_MCP_BODY = 2 * 1024 * 1024
+    MAX_UPLOAD_BYTES = 128 * 1024 * 1024
+    MAX_ARTIFACT_BYTES = 1024 * 1024 * 1024
+    MAX_ARTIFACT_FILE_BYTES = 32 * 1024 * 1024
+    MAX_ARTIFACT_FILES = 5000
+    MAX_CONFIGMAP_BYTES = 1024 * 1024
+    SOURCE_MAX = 1024 * 1024
+    LEGACY_WEB = {"maxRaw": 700 * 1024, "maxFiles": 200, "maxFileBytes": 256 * 1024}
 
     RESERVED = {
         "www", "elarreglador", "landing", "grafana", "nodered", "adguard",
         "opencode", "sdr", "torrent", "amule", "jellyfin", "mariadb",
         "telegram", "provisioner", "projects", "api", "kubernetes",
     }
+
+
+    def web_template(image, **extra):
+        t = {"image": image, "port": 8080, "cpu": "100m", "mem": "128Mi",
+             "cpuMax": "500m", "memMax": "512Mi", "web": True}
+        t.update(LEGACY_WEB)
+        t.update(extra)
+        return t
+
+
     TEMPLATES = {
-        "static-web": {"image": "nginx:1.27.3-alpine", "port": 8080, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi"},
-        "flutter-web": {"image": "nginx:1.27.3-alpine", "port": 8080, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "spa": True},
-        "python-api": {"image": "python:3.12-alpine", "port": 8000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.py", "cmd": ["python", "/app/app.py"]},
-        "node-api": {"image": "node:22-alpine", "port": 3000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.js", "cmd": ["node", "/app/app.js"]},
+        "static-web": web_template("nginx:1.27.3-alpine"),
+        "flutter-web": web_template("nginx:1.27.3-alpine", spa=True, flutter=True),
+        "python-api": {"image": "python:3.12-alpine", "port": 8000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.py", "cmd": ["python", "/app/app.py"], "maxSource": SOURCE_MAX},
+        "node-api": {"image": "node:22-alpine", "port": 3000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.js", "cmd": ["node", "/app/app.js"], "maxSource": SOURCE_MAX},
     }
 
     _rates = defaultdict(deque)
+    _rate_lock = threading.Lock()
 
 
     class K8sError(Exception):
@@ -90,40 +116,151 @@ data:
         }, ensure_ascii=False), flush=True)
 
 
-    def rate_ok():
-        q = _rates["global"]
-        now = time.time()
-        while q and q[0] < now - 60:
-            q.popleft()
-        if len(q) >= 60:
-            return False
-        q.append(now)
-        return True
+    def rate_ok(bucket="global", limit=60):
+        with _rate_lock:
+            q = _rates[bucket]
+            now = time.time()
+            while q and q[0] < now - 60:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            return True
 
 
-    def validate_artifact(raw):
-        """Verifica el tarball que se guardará en un ConfigMap del proyecto."""
+    def member_name(member):
+        """Normaliza './' y rechaza rutas que puedan escapar del directorio web."""
+        n = member.name
+        while n.startswith("./"):
+            n = n[2:]
+        if n in ("", "."):
+            return n
+        if n.startswith("/") or "\\" in n or "\x00" in n or ".." in n.split("/"):
+            raise K8sError(400, "ruta no permitida en el artefacto: " + member.name)
+        return n
+
+
+    def validate_web(names, t):
+        if not names:
+            raise K8sError(400, "artefacto sin ficheros")
+        if "index.html" not in names:
+            raise K8sError(400, "falta index.html en la raíz del artefacto")
+        if t.get("flutter") and "main.dart.js" not in names:
+            raise K8sError(400, "falta main.dart.js: no parece un build/web de Flutter")
+
+
+    def validate_artifact(raw, t):
+        """Valida el tarball heredado que se guardará en un ConfigMap."""
         try:
             archive = tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz")
         except Exception:
             raise K8sError(400, "files_base64 no es un tarball gzip válido")
         count = 0
         total = 0
+        names = set()
         with archive:
             for member in archive:
+                n = member_name(member)
                 if not (member.isfile() or member.isdir()):
                     raise K8sError(400, "entrada no permitida en el artefacto: " + member.name)
-                if member.name.startswith("/") or ".." in member.name.split("/"):
-                    raise K8sError(400, "ruta no permitida en el artefacto: " + member.name)
                 if member.isdir():
                     continue
-                if member.size > MAX_WEB_FILE_BYTES or total + member.size > MAX_WEB_BYTES:
-                    raise K8sError(400, "artefacto demasiado grande (max 700 KiB / 200 ficheros)")
+                if member.size > t["maxFileBytes"] or total + member.size > t["maxRaw"]:
+                    raise K8sError(400, "artefacto demasiado grande para ConfigMap")
                 count += 1
                 total += member.size
-        if not count or count > MAX_WEB_FILES:
-            raise K8sError(400, "artefacto sin ficheros o con demasiados ficheros")
+                names.add(n)
+                if count > t["maxFiles"]:
+                    raise K8sError(400, "artefacto con demasiados ficheros")
+        validate_web(names, t)
+        if total > MAX_CONFIGMAP_BYTES:
+            raise K8sError(400, "artefacto demasiado grande para ConfigMap")
         return raw
+
+
+    def validate_file(path, t):
+        """Valida un tarball subido por HTTP sin cargarlo entero en memoria."""
+        count = 0
+        total = 0
+        names = set()
+        try:
+            with tarfile.open(path, mode="r:gz") as archive:
+                for member in archive:
+                    n = member_name(member)
+                    if not (member.isfile() or member.isdir()):
+                        raise K8sError(400, "entrada no permitida en el artefacto: " + member.name)
+                    if member.isdir():
+                        continue
+                    if member.size > MAX_ARTIFACT_FILE_BYTES or total + member.size > MAX_ARTIFACT_BYTES:
+                        raise K8sError(400, "artefacto demasiado grande (max 1 GiB sin comprimir)")
+                    count += 1
+                    total += member.size
+                    names.add(n)
+                    if count > MAX_ARTIFACT_FILES:
+                        raise K8sError(400, "artefacto con demasiados ficheros (max 5000)")
+        except tarfile.TarError as exc:
+            raise K8sError(400, "tarball gzip no válido: " + str(exc))
+        validate_web(names, t)
+        return {"bytes": total, "files": count}
+
+
+    def artifact_dir(name):
+        return os.path.join(ARTIFACT_ROOT, name)
+
+
+    def publish_artifact(name, t, path):
+        """Sustituye el contenido publicado; el pod ya montado ve los cambios."""
+        target = artifact_dir(name)
+        staging = os.path.join(ARTIFACT_ROOT, "." + name + ".new")
+        if os.path.exists(staging):
+            shutil.rmtree(staging)
+        os.makedirs(staging, exist_ok=True)
+        try:
+            with tarfile.open(path, mode="r:gz") as archive:
+                for member in archive:
+                    n = member_name(member)
+                    if not (member.isfile() or member.isdir()):
+                        raise K8sError(400, "entrada no permitida en el artefacto: " + member.name)
+                    if n in ("", "."):
+                        continue
+                    root = os.path.realpath(staging)
+                    if not os.path.realpath(os.path.join(staging, n)).startswith(root + os.sep):
+                        raise K8sError(400, "ruta no permitida en el artefacto: " + n)
+                    archive.extract(member, path=staging, filter="data")
+            os.makedirs(target, exist_ok=True)
+            for entry in os.listdir(target):
+                old = os.path.join(target, entry)
+                if os.path.isdir(old) and not os.path.islink(old):
+                    shutil.rmtree(old)
+                else:
+                    os.unlink(old)
+            for entry in os.listdir(staging):
+                shutil.move(os.path.join(staging, entry), os.path.join(target, entry))
+        finally:
+            if os.path.exists(staging):
+                shutil.rmtree(staging)
+
+
+    def artifact_ready(name, t):
+        root = artifact_dir(name)
+        if not os.path.isdir(root):
+            raise K8sError(400, "no existe el artefacto subido para " + name)
+        names = set()
+        for base, dirs, files in os.walk(root):
+            if os.path.islink(base):
+                raise K8sError(400, "symlink en el artefacto")
+            for f in files:
+                p = os.path.join(base, f)
+                if os.path.islink(p):
+                    raise K8sError(400, "symlink en el artefacto: " + f)
+                names.add(os.path.relpath(p, root).replace(os.sep, "/"))
+        validate_web(names, t)
+
+
+    def remove_artifact(name):
+        target = artifact_dir(name)
+        if os.path.isdir(target):
+            shutil.rmtree(target)
 
 
     def valid_name(name):
@@ -151,23 +288,31 @@ data:
         volumes = [{"name": "tmp", "emptyDir": {}}]
         init = []
         web_b64 = None
-        if template in ("static-web", "flutter-web"):
-            mounts.append({"name": "web", "mountPath": "/usr/share/nginx/html"})
-            volumes.append({"name": "web", "emptyDir": {}})
-            # nginx necesita escribir cache y PID aunque el root sea read-only.
-            volumes.append({"name": "nginx-cache", "emptyDir": {}})
-            mounts.append({"name": "nginx-cache", "mountPath": "/var/cache/nginx"})
-            volumes.append({"name": "nginx-run", "emptyDir": {}})
-            mounts.append({"name": "nginx-run", "mountPath": "/var/run"})
+        if t.get("web"):
             files_b64 = args.get("files_base64")
-            if files_b64:
+            artifact_ref = args.get("artifact_ref")
+            if files_b64 and artifact_ref:
+                raise K8sError(400, "files_base64 y artifact_ref son mutuamente excluyentes")
+            if artifact_ref:
+                # Referencia al objeto subido: sin base64, sin ConfigMap, sin initContainer.
+                if artifact_ref != name or not valid_name(artifact_ref):
+                    raise K8sError(400, "artifact_ref debe coincidir con name")
+                artifact_ready(name, t)
+                volumes.append({"name": "web", "persistentVolumeClaim": {
+                    "claimName": ARTIFACT_CLAIM, "readOnly": True}})
+                mounts.append({"name": "web", "mountPath": "/usr/share/nginx/html",
+                               "readOnly": True, "subPath": "provisioner-artifacts/" + name})
+            else:
+                if not files_b64:
+                    raise K8sError(400, "se requiere artifact_ref o files_base64 para plantillas web")
+                volumes.append({"name": "web", "emptyDir": {}})
+                mounts.append({"name": "web", "mountPath": "/usr/share/nginx/html"})
                 try:
                     raw = base64.b64decode(files_b64, validate=True)
                 except Exception:
                     raise K8sError(400, "files_base64 no es base64 válido")
-                raw = validate_artifact(raw)
+                raw = validate_artifact(raw, t)
                 web_b64 = base64.b64encode(raw).decode("ascii")
-                # El tarball viaja en un ConfigMap: sin token en 'projects' ni egress al API.
                 volumes.append({"name": "web-artifact", "configMap": {"name": name + "-web"}})
                 init.append({
                     "name": "unpack-web",
@@ -181,12 +326,17 @@ data:
                     "resources": {"requests": {"cpu": "50m", "memory": "32Mi"}, "limits": {"cpu": "200m", "memory": "128Mi"}},
                     "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}},
                 })
+            # nginx necesita escribir cache y PID aunque el root sea read-only.
+            volumes.append({"name": "nginx-cache", "emptyDir": {}})
+            mounts.append({"name": "nginx-cache", "mountPath": "/var/cache/nginx"})
+            volumes.append({"name": "nginx-run", "emptyDir": {}})
+            mounts.append({"name": "nginx-run", "mountPath": "/var/run"})
             volumes.append({"name": "nginx-conf", "configMap": {"name": name + "-nginx"}})
             mounts.append({"name": "nginx-conf", "mountPath": "/etc/nginx/conf.d", "readOnly": True})
         else:
             src = args.get("source")
-            if not src or len(src) > 256 * 1024:
-                raise K8sError(400, "source requerido (<=256 KiB)")
+            if not src or len(src) > t["maxSource"]:
+                raise K8sError(400, "source requerido (max 1 MiB)")
             volumes.append({"name": "code", "configMap": {"name": name + "-code"}})
             mounts.append({"name": "code", "mountPath": "/app", "readOnly": True})
         return {
@@ -225,6 +375,7 @@ data:
                     "spec": {
                         "automountServiceAccountToken": False,
                         "nodeSelector": {"eu.elarreglador/worker": "true"},
+                        "securityContext": {"fsGroup": 10001},
                         "initContainers": init,
                         "containers": [spec],
                         "volumes": volumes,
@@ -255,16 +406,18 @@ data:
             },
         }
         created = []
-        if template in ("python-api", "node-api"):
+        if not t.get("web"):
             cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name + "-code", "namespace": NS, "labels": labels_}, "data": {t["source"]: args.get("source", "")}}
             k8s("POST", "/api/v1/namespaces/{}/configmaps".format(NS), cm)
             created.append("configmap/" + name + "-code")
-        if template in ("static-web", "flutter-web"):
-            placeholder = "  location = / { try_files /index.html @empty; }\n  location @empty { default_type text/plain; return 200 'OpenCode provisioned project\\n'; }\n"
+        if t.get("web"):
             if t.get("spa"):
-                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" + placeholder + "  location / { try_files $uri $uri/ /index.html; }\n  location = /flutter_service_worker.js { add_header Cache-Control \"no-cache\"; }\n}\n"
+                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" \
+                       "  location / { try_files $uri $uri/ /index.html; }\n" \
+                       "  location = /flutter_service_worker.js { add_header Cache-Control \"no-cache\"; }\n}\n"
             else:
-                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" + placeholder + "  location / { try_files $uri $uri/ =404; }\n}\n"
+                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" \
+                       "  location / { try_files $uri $uri/ =404; }\n}\n"
             cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name + "-nginx", "namespace": NS, "labels": labels_}, "data": {"default.conf": conf}}
             k8s("POST", "/api/v1/namespaces/{}/configmaps".format(NS), cm)
             created.append("configmap/" + name + "-nginx")
@@ -341,12 +494,14 @@ data:
                 path = "/apis/{}/namespaces/{}/{}/{}".format(group, NS, plural, n) if group != "v1" else "/api/v1/namespaces/{}/{}/{}".format(NS, plural, n)
                 k8s("DELETE", path)
                 deleted.append({"ingresses": "ingress", "services": "service", "deployments": "deployment", "configmaps": "configmap"}[plural] + "/" + n)
+        remove_artifact(name)
+        deleted.append("artifact/" + name)
         audit("project_delete", name)
         return {"name": name, "deleted": deleted}
 
 
     TOOLS = {
-        "project_create": ("Crea un proyecto en projects con plantilla permitida y le da un Ingress.", {"name": "string", "template": "string", "source": "string", "files_base64": "string", "env": "object", "tail": "integer"}, project_create),
+        "project_create": ("Crea un proyecto en projects con plantilla permitida y le da un Ingress.", {"name": "string", "template": "string", "source": "string", "files_base64": "string", "artifact_ref": "string", "env": "object", "tail": "integer"}, project_create),
         "project_list": ("Lista los proyectos creados por opencode.", {}, project_list),
         "project_status": ("Estado, pods y URL de un proyecto propio.", {"name": "string"}, project_status),
         "project_logs": ("Cola de logs de un proyecto propio.", {"name": "string", "tail": "integer"}, project_logs),
@@ -385,7 +540,7 @@ data:
         params = msg.get("params") or {}
         if method == "initialize":
             ver = params.get("protocolVersion") or "2025-06-18"
-            return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": ver, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "dlab-provisioner", "version": "1.0.0"}}}
+            return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": ver, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "dlab-provisioner", "version": "2.0.0"}}}
         if method in ("notifications/initialized", "notifications/cancelled"):
             return None
         if method == "ping":
@@ -417,6 +572,69 @@ data:
             h = self.headers.get("Authorization", "")
             return hmac.compare_digest(h, "Bearer " + TOKEN)
 
+        def artifact_post(self, path):
+            if not self._auth():
+                self._send(401, b'{"error":"unauthorized"}')
+                return
+            if not rate_ok("upload", 10):
+                self._send(429, b'{"error":"rate limited"}')
+                return
+            parsed = urllib.parse.urlparse(self.path)
+            name = urllib.parse.unquote(path[len("/api/artifacts/"):])
+            template = urllib.parse.parse_qs(parsed.query).get("template", [""])[0]
+            if not valid_name(name):
+                self._send(400, '{"error":"nombre inválido o reservado"}'.encode())
+                return
+            if template not in TEMPLATES or not TEMPLATES[template].get("web"):
+                self._send(400, b'{"error":"template debe ser static-web o flutter-web"}')
+                return
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if ctype not in ("application/gzip", "application/x-gzip", "application/octet-stream"):
+                self._send(415, b'{"error":"se espera application/gzip"}')
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > MAX_UPLOAD_BYTES:
+                self._send(413, b'{"error":"too large (max 128 MiB)"}')
+                return
+            if length <= 0:
+                self._send(400, '{"error":"cuerpo vacío"}'.encode())
+                return
+            fd, tmp = tempfile.mkstemp(prefix="artifact-", suffix=".tgz", dir="/tmp")
+            try:
+                remaining = length
+                with os.fdopen(fd, "wb") as fh:
+                    while remaining:
+                        chunk = self.rfile.read(min(65536, remaining))
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        remaining -= len(chunk)
+                if remaining:
+                    audit("artifact_upload", name + " incompleto: " + str(length - remaining) + "/" + str(length), ok=False)
+                    self._send(400, b'{"error":"cuerpo incompleto"}')
+                    return
+                t = TEMPLATES[template]
+                info = validate_file(tmp, t)
+                digest = hashlib.sha256()
+                with open(tmp, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(65536), b""):
+                        digest.update(chunk)
+                publish_artifact(name, t, tmp)
+                audit("artifact_upload", name + " template=" + template +
+                      " bytes=" + str(info["bytes"]) + " files=" + str(info["files"]))
+                body = json.dumps({"name": name, "ref": name, "sha256": digest.hexdigest(),
+                                   "bytes": info["bytes"], "files": info["files"]})
+                self._send(200, body.encode())
+            except K8sError as exc:
+                audit("artifact_upload", name + " -> " + str(exc.status), ok=False)
+                self._send(exc.status, json.dumps({"error": exc.message}).encode())
+            except Exception as exc:
+                audit("artifact_upload", name + " -> 500: " + str(exc)[:300], ok=False)
+                self._send(500, json.dumps({"error": str(exc)[:200]}).encode())
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+
         def do_GET(self):
             path = urllib.parse.urlparse(self.path).path
             if path == "/healthz":
@@ -436,7 +654,7 @@ data:
                     self._send(429, b'{"error":"rate limited"}')
                     return
                 length = int(self.headers.get("Content-Length", "0"))
-                if length > 512 * 1024:
+                if length > MAX_MCP_BODY:
                     self._send(413, b'{"error":"too large"}')
                     return
                 raw = self.rfile.read(length)
@@ -450,6 +668,8 @@ data:
                     self._send(202)
                 else:
                     self._send(200, json.dumps(resp, ensure_ascii=False).encode())
+            elif path.startswith("/api/artifacts/"):
+                self.artifact_post(path)
             else:
                 self._send(404, b'{"error":"not found"}')
 
