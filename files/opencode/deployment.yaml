@@ -54,12 +54,15 @@ spec:
             - name: http
               containerPort: 4096
           resources:
+            # flutter build web (dart2js) superó 1Gi y dejó 11 OOMKilled/137
+            # en 19h (verificado 2026-11-29). Request subido a 512Mi/500m para
+            # que el scheduler contabilice el build; límite 3Gi/2 para dart2js.
             requests:
-              cpu: 200m
-              memory: 256Mi
+              cpu: 500m
+              memory: 512Mi
             limits:
-              cpu: "1"
-              memory: 1Gi
+              cpu: "2"
+              memory: 3Gi
           securityContext:
             runAsUser: 10001
             runAsGroup: 10001

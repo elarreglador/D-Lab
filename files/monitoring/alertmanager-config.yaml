@@ -28,6 +28,20 @@ alertmanager.yaml: |
         repeat_interval: 6h
         continue: false
 
+      # Un mensaje por pod y reinicio (sin RESOLVED: el propio reinicio ya es
+      # la recuperación). group_by con pod es imprescindible: el dedup del bot
+      # usa (alertname, instance, ...) y `instance` es el endpoint de
+      # kube-state-metrics, no el pod, así que dos pods en el mismo lote se
+      # fusionarían en una sola línea.
+      - receiver: telegram-pod-restart
+        matchers:
+          - alertname = "PodRestarted"
+        group_by: ["alertname", "namespace", "pod"]
+        group_wait: 30s
+        group_interval: 2m
+        repeat_interval: 6h
+        continue: false
+
       # Ruta genérica: cualquier firing con severity critical|warning que NO sea ruido LXC
       # Resolved pasa siempre (send_resolved: true en receiver) — ver pie
       # Los Kube*InstanceUnreachable son ruido estructural: scheduler, controller-manager
@@ -57,6 +71,14 @@ alertmanager.yaml: |
       webhook_configs:
         - url: http://telegram-bot.pods.svc:8080/alert
           send_resolved: true
+          max_alerts: 10
+
+    # Reinicios: un mensaje por evento, sin RESOLVED (el reinicio ya es la
+    # recuperación) para no duplicar mensajes en Telegram.
+    - name: telegram-pod-restart
+      webhook_configs:
+        - url: http://telegram-bot.pods.svc:8080/alert
+          send_resolved: false
           max_alerts: 10
 
   inhibit_rules:

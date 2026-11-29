@@ -47,3 +47,17 @@ spec:
             severity: warning
           annotations:
             summary: "El certificado {{ $labels.name }} expira en menos de 30 días"
+
+        # Un reinicio aislado NO dispara KubePodCrashLooping (exige 15 min
+        # seguidos en CrashLoopBackOff): en 2026-11-29 hubo 11 OOMKilled del pod
+        # de opencode en 19 h y ninguna alerta. Avisa de CADA reinicio en los
+        # namespaces de usuario. Ventana 5m para no perder reinicios entre
+        # scrapes y sin `for` para que el aviso sea inmediato; `increase` se
+        # resuelve solo a los 5m. La ruta de Alertmanager usa send_resolved:
+        # false, así que llega un mensaje por reinicio, sin el ✅ posterior.
+        - alert: PodRestarted
+          expr: increase(kube_pod_container_status_restarts_total{namespace!~"kube-system|kube-flannel|metallb-system|monitoring|projects"}[5m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Reinicio {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}): {{ $value | printf \"%.0f\" }} en 5m"
