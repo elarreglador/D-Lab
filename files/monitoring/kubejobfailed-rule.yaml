@@ -1,0 +1,12 @@
+# Fuente de verdad del parche de la regla KubeJobFailed de kube-prometheus-stack.
+# Se inyecta como /spec/groups/0/rules/13/expr del PrometheusRule
+# kube-prometheus-stack-kubernetes-apps con scripts/patch-kubejobfailed.sh.
+#
+# Motivo: la expr original `kube_job_failed > 0` no tiene ventana temporal. Los
+# objetos Job fallidos se conservan (failedJobsHistoryLimit: 3), así que una
+# sola incidencia antigua mantiene la alerta en FIRING semanas y se reenvía cada
+# 12 h. Con este filtro solo cuentan los Jobs que empezaron en la última hora.
+expr: >-
+  kube_job_failed{job="kube-state-metrics", namespace=~".*"} > 0
+  and on(namespace, job, job_name)
+  (time() - kube_job_status_start_time{job="kube-state-metrics"} < 3600)
