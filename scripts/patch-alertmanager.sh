@@ -56,7 +56,7 @@ ssh "$KUBECTL_HOST" "kubectl -n $NS rollout status statefulset/alertmanager-kube
 
 echo
 echo "OK: Alertmanager Opción B aplicada"
-echo "  - FIRING filtrado: Watchdog, TargetDown, etcdMembersDown, etcdInsufficientMembers, Kube*Overcommit, InfoInhibitor"
+echo "  - FIRING filtrado: Watchdog, TargetDown, etcdMembersDown, etcdInsufficientMembers, Kube*Overcommit, InfoInhibitor, Kube*InstanceUnreachable"
 echo "  - RESOLVED: siempre pasa (send_resolved: true)"
 echo "  - repeat_interval: 12h (útiles 6h) para no spamear"
 echo "Verificación manual:"

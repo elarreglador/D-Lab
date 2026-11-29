@@ -30,10 +30,13 @@ alertmanager.yaml: |
 
       # Ruta genérica: cualquier firing con severity critical|warning que NO sea ruido LXC
       # Resolved pasa siempre (send_resolved: true en receiver) — ver pie
+      # Los Kube*InstanceUnreachable son ruido estructural: scheduler, controller-manager
+      # y kube-proxy escuchan en 127.0.0.1 en este cluster LXC, así que up=0 es permanente
+      # y no distingue una caída real. Arreglar el scraping antes de reactivarlos.
       - receiver: telegram
         matchers:
           - severity =~ "critical|warning"
-          - alertname !~ "Watchdog|TargetDown|etcdMembersDown|etcdInsufficientMembers|KubeCPUOvercommit|KubeMemoryOvercommit|InfoInhibitor"
+          - alertname !~ "Watchdog|TargetDown|etcdMembersDown|etcdInsufficientMembers|KubeCPUOvercommit|KubeMemoryOvercommit|InfoInhibitor|KubeControllerManagerInstanceUnreachable|KubeProxyInstanceUnreachable|KubeSchedulerInstanceUnreachable"
         group_wait: 5m
         group_interval: 10m
         repeat_interval: 12h
@@ -44,7 +47,7 @@ alertmanager.yaml: |
       # pero telegram-bot lo dejará pasar si llega por otra vía; el filtro fino es allí.
       - receiver: "null"
         matchers:
-          - alertname =~ "Watchdog|TargetDown|etcdMembersDown|etcdInsufficientMembers|KubeCPUOvercommit|KubeMemoryOvercommit|InfoInhibitor"
+          - alertname =~ "Watchdog|TargetDown|etcdMembersDown|etcdInsufficientMembers|KubeCPUOvercommit|KubeMemoryOvercommit|InfoInhibitor|KubeControllerManagerInstanceUnreachable|KubeProxyInstanceUnreachable|KubeSchedulerInstanceUnreachable"
         group_wait: 5m
         repeat_interval: 24h
 

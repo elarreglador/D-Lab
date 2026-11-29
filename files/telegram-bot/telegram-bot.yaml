@@ -29,7 +29,8 @@ data:
 
     # Opción B: filtro FIRING por lista de ruido LXC. RESOLVED nunca se filtra.
     # Configurable por env sin rebuild: IGNORE_ALERTS="Watchdog,TargetDown,..."
-    _raw_ignore = os.environ.get("IGNORE_ALERTS", "Watchdog,TargetDown,etcdMembersDown,etcdInsufficientMembers,KubeCPUOvercommit,KubeMemoryOvercommit,InfoInhibitor")
+    # Kube*InstanceUnreachable: up=0 permanente (bind a 127.0.0.1 en este cluster LXC).
+    _raw_ignore = os.environ.get("IGNORE_ALERTS", "Watchdog,TargetDown,etcdMembersDown,etcdInsufficientMembers,KubeCPUOvercommit,KubeMemoryOvercommit,InfoInhibitor,KubeControllerManagerInstanceUnreachable,KubeProxyInstanceUnreachable,KubeSchedulerInstanceUnreachable")
     IGNORED_ALERTS = {s.strip() for s in _raw_ignore.split(",") if s.strip()}
 
     app = FastAPI(title="telegram-bot")
@@ -279,7 +280,7 @@ spec:
                   name: telegram-bot-secret
                   key: TELEGRAM_CHAT_ID
             - name: IGNORE_ALERTS
-              value: "Watchdog,TargetDown,etcdMembersDown,etcdInsufficientMembers,KubeCPUOvercommit,KubeMemoryOvercommit,InfoInhibitor"
+              value: "Watchdog,TargetDown,etcdMembersDown,etcdInsufficientMembers,KubeCPUOvercommit,KubeMemoryOvercommit,InfoInhibitor,KubeControllerManagerInstanceUnreachable,KubeProxyInstanceUnreachable,KubeSchedulerInstanceUnreachable"
             - name: PYTHONUNBUFFERED
               value: "1"
           securityContext:
