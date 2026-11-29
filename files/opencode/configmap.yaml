@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opencode-config
+  namespace: opencode
+data:
+  # Configuración global montada SOLO en lectura: el agente no puede rebajarse
+  # sus propias reglas. Las credenciales de OpenCode Console se guardan en el
+  # PVC (~/.local/share/opencode), no aquí.
+  opencode.jsonc: |
+    {
+      "$schema": "https://opencode.ai/config.json",
+      "instructions": ["/etc/opencode-instructions/PROJECTS.md"],
+      "mcp": {
+        "timeout": {
+          "startup": 60000
+        },
+        "servers": {
+          "playwright": {
+            "type": "remote",
+            "url": "http://127.0.0.1:8931/mcp",
+            "oauth": false
+          },
+          "provisioner": {
+            "type": "remote",
+            "url": "http://10.108.0.50:8080/mcp",
+            "oauth": false,
+            "headers": {
+              "Authorization": "Bearer {env:PROVISION_API_TOKEN}"
+            }
+          }
+        }
+      },
+      "permissions": [
+        { "action": "read", "resource": "*.env", "effect": "deny" },
+        { "action": "read", "resource": "*.env.*", "effect": "deny" },
+        { "action": "shell", "resource": "git push *", "effect": "deny" }
+      ],
+      "policies": [
+        { "action": "tool.use", "resource": "shell:kubectl *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:ssh *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:lxc *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:systemctl *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:docker *", "effect": "deny" },
+        { "action": "tool.use", "resource": "shell:mount *", "effect": "deny" }
+      ]
+    }
+  AGENTS.md: |
+    # OpenCode en D-Lab (sandbox de proyectos)
+
+    - Trate al usuario como «Señor», en español, con tono sobrio y profesional.
+    - Este pod es un entorno aislado para crear proyectos nuevos. No tiene
+      ServiceAccount de Kubernetes, no alcanza los hosts ni la VPN y no dispone
+      de credenciales de LXC o SSH. No es un error de configuración: intente
+      evitarlo.
+    - No haga commits ni pushes sin petición explícita.
+    - Los secretos nunca se escriben en ficheros versionables. Si necesita una
+      clave, pídala por el canal seguro correspondiente.
+  PROJECTS.md: |
+    # D-Lab: infraestructura y aprovisionamiento de proyectos
+
+    Este documento es privilegeado y no editable por el agente (montado desde un
+    ConfigMap de solo lectura). Describe el entorno y el único modo autorizado
+    de crear proyectos.
+
+    ## Infraestructura (resumen con rangos)
+
+    - Cluster Kubernetes sobre LXC en dos hosts: D1 `192.168.1.11` (WireGuard
+      `10.8.0.11`) y D2 `192.168.1.12` (`10.8.0.12`); cada host tiene un
+      control-plane (`.21`/`.22`) y un worker (`.31`/`.32`). DV0 es el jumpbox
+      WireGuard `10.8.0.1`; el cliente G9 es `10.8.0.100`. SSH al puerto 9622.
+    - CNI: Flannel overlay + Calico policy-only. **Pod CIDR `10.244.0.0/16`**,
+      **Service CIDR `10.96.0.0/12`**, API Server `10.96.0.1`,
+      CoreDNS `10.96.0.10`.
+    - Red LAN `192.168.1.0/24`; MetalLB `192.168.1.50-.64`; almacenamiento
+      GlusterFS replica 2 + NFS-Ganesha con VIP `192.168.1.30`.
+      StorageClasses: `nfs-storage` (v3, sin locks), `nfs-storage-v4` (v4,
+      locks), `local-static`.
+    - Exposición pública: ingress-nginx + cert-manager (`letsencrypt-http`) sobre
+      `*.elarreglador.eu`. Servicios ya existentes: `elarreglador.eu`,
+      `grafana`, `nodered`, `adguard`, `opencode`, `sdr`, `torrent`, `amule`,
+      `jellyfin`.
+
+    ## Lo que NO debe hacer
+
+    - No intente hablar con el API Server (`10.96.0.1:443`), con los hosts
+      (`192.168.1.0/24`), con WireGuard (`10.8.0.1:9622`), con LXC ni con
+      ningún otro pod/Service del cluster. Su NetworkPolicy lo bloquea salvo
+      una única excepción: el API de aprovisionamiento `10.108.0.50:8080`.
+    - No lea ni escriba `~/.kube/`, kubeconfig, Secrets de Kubernetes ni
+      `info_sensible/`. Nunca imprima `PROVISION_API_TOKEN`.
+    - No use `kubectl`, `ssh`, `lxc`, `sudo`, `systemctl`, `docker` ni `mount`.
+
+    ## Aprovisionamiento (servidor MCP `provisioner`)
+
+    - Endpoint interno: `http://10.108.0.50:8080/mcp`. Autenticación Bearer con
+      `PROVISION_API_TOKEN` (el servidor la inyecta en la cabecera; no la copie
+      en ficheros ni la mencione al usuario).
+    - Herramientas: `project_create`, `project_list`, `project_status`,
+      `project_logs`, `project_delete`.
+    - Los proyectos viven en el namespace `projects` (cuota 4 CPU / 8 Gi /
+      20 pods), etiquetados `owner=opencode` y `project=<nombre>`. Solo puede
+      borrar los suyos.
+    - Plantillas permitidas: `static-web`, `flutter-web` (nginx con fallback
+      SPA), `python-api` (FastAPI en `app.py`), `node-api` (`app.js`). No se
+      acepta YAML arbitrario, ni `:latest`, ni `privileged`, `hostPath` o
+      `hostNetwork`.
+    - `project_create` acepta `name`, `template`, `source` (para python/node),
+      `files_base64` (tarball gzip con el sitio para web/flutter; max 512 KiB en
+      la petición MCP y 700 KiB sin comprimir) y `env` opcional. El tarball viaja
+      en un ConfigMap del proyecto: sin token en `projects` sin egress al API.
+      El nombre debe ser DNS-1123 de hasta 30 caracteres y no puede ser uno de
+      los nombres reservados (`www`, `landing`, `grafana`, `nodered`, `adguard`,
+      `opencode`, `sdr`, `torrent`, `amule`, `jellyfin`, `mariadb`, `api`, …).
+    - Cada proyecto se expone en `https://<nombre>.elarreglador.eu` con TLS
+      gestionado por cert-manager. El API devuelve la URL, el estado y la lista
+      de recursos creados; nunca devuelve Secrets ni credenciales.
+
+    ## Flujo de trabajo recomendado
+
+    1. Construya el proyecto en su workspace `/home/opencode` (persistente en el
+       PVC). Para Flutter Web: `flutter build web` y empaquete `build/web` en un
+       tarball base64 para `files_base64`. Incluya `index.html` en la raíz.
+    2. `project_create` con la plantilla adecuada.
+    3. `project_status` hasta que `ready` sea 1; verifique la URL con `curl`.
+    4. `project_logs` si algo falla; corrija y vuelva a crear si hace falta.
+    5. Al terminar una prueba, `project_delete` para no consumir la cuota.
+
+    El detalle operativo está en `03-Aplicaciones.md`, `README-TECH.md` y
+    `AGENTS.md` del repositorio D-Lab.

@@ -1,0 +1,461 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: provisioner-code
+  namespace: provisioner
+data:
+  # Servidor MCP mínimo (JSON-RPC sobre Streamable HTTP) + API REST de verificación.
+  # Solo stdlib de Python: no hay pip en arranque ni dependencias externas.
+  api.py: |
+    import base64
+    import hashlib
+    import hmac
+    import io
+    import json
+    import os
+    import re
+    import ssl
+    import tarfile
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    from collections import defaultdict, deque
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    TOKEN = os.environ.get("PROVISION_API_TOKEN", "")
+    NS = os.environ.get("PROJECTS_NAMESPACE", "projects")
+    DOMAIN = os.environ.get("PROJECT_DOMAIN", "elarreglador.eu")
+    SA_TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    CA = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    K8S_HOST = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
+    K8S_PORT = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    # binaryData se infla ~4/3 en base64 y etcd limita el objeto a ~1,5 MiB.
+    MAX_WEB_BYTES = 700 * 1024
+    MAX_WEB_FILE_BYTES = 256 * 1024
+    MAX_WEB_FILES = 200
+
+    RESERVED = {
+        "www", "elarreglador", "landing", "grafana", "nodered", "adguard",
+        "opencode", "sdr", "torrent", "amule", "jellyfin", "mariadb",
+        "telegram", "provisioner", "projects", "api", "kubernetes",
+    }
+    TEMPLATES = {
+        "static-web": {"image": "nginx:1.27.3-alpine", "port": 8080, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi"},
+        "flutter-web": {"image": "nginx:1.27.3-alpine", "port": 8080, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "spa": True},
+        "python-api": {"image": "python:3.12-alpine", "port": 8000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.py", "cmd": ["python", "/app/app.py"]},
+        "node-api": {"image": "node:22-alpine", "port": 3000, "cpu": "100m", "mem": "128Mi", "cpuMax": "500m", "memMax": "512Mi", "source": "app.js", "cmd": ["node", "/app/app.js"]},
+    }
+
+    _rates = defaultdict(deque)
+
+
+    class K8sError(Exception):
+        def __init__(self, status, message):
+            super().__init__(message)
+            self.status = status
+            self.message = message
+
+
+    def k8s(method, path, body=None):
+        url = "https://{}:{}{}".format(K8S_HOST, K8S_PORT, path)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        with open(SA_TOKEN) as fh:
+            token = fh.read().strip()
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + token)
+        req.add_header("Content-Type", "application/json")
+        ctx = ssl.create_default_context(cafile=CA)
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=20) as resp:
+                raw = resp.read()
+                if not raw:
+                    return {}
+                try:
+                    return json.loads(raw)
+                except ValueError:
+                    return raw.decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:400]
+            raise K8sError(exc.code, detail)
+        except Exception as exc:
+            raise K8sError(503, str(exc))
+
+
+    def audit(action, detail, ok=True):
+        print(json.dumps({
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "action": action, "detail": detail, "ok": ok,
+            "token": hashlib.sha256(TOKEN.encode()).hexdigest()[:12],
+        }, ensure_ascii=False), flush=True)
+
+
+    def rate_ok():
+        q = _rates["global"]
+        now = time.time()
+        while q and q[0] < now - 60:
+            q.popleft()
+        if len(q) >= 60:
+            return False
+        q.append(now)
+        return True
+
+
+    def validate_artifact(raw):
+        """Verifica el tarball que se guardará en un ConfigMap del proyecto."""
+        try:
+            archive = tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz")
+        except Exception:
+            raise K8sError(400, "files_base64 no es un tarball gzip válido")
+        count = 0
+        total = 0
+        with archive:
+            for member in archive:
+                if not (member.isfile() or member.isdir()):
+                    raise K8sError(400, "entrada no permitida en el artefacto: " + member.name)
+                if member.name.startswith("/") or ".." in member.name.split("/"):
+                    raise K8sError(400, "ruta no permitida en el artefacto: " + member.name)
+                if member.isdir():
+                    continue
+                if member.size > MAX_WEB_FILE_BYTES or total + member.size > MAX_WEB_BYTES:
+                    raise K8sError(400, "artefacto demasiado grande (max 700 KiB / 200 ficheros)")
+                count += 1
+                total += member.size
+        if not count or count > MAX_WEB_FILES:
+            raise K8sError(400, "artefacto sin ficheros o con demasiados ficheros")
+        return raw
+
+
+    def valid_name(name):
+        return isinstance(name, str) and 1 <= len(name) <= 30 and \
+            re.fullmatch(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?", name) is not None and \
+            name not in RESERVED
+
+
+    def labels(name):
+        return {
+            "app.kubernetes.io/managed-by": "provisioner",
+            "owner": "opencode",
+            "project": name,
+        }
+
+
+    def owned(name):
+        dep = k8s("GET", "/apis/apps/v1/namespaces/{}/deployments/{}".format(NS, name))
+        return dep.get("metadata", {}).get("labels", {}).get("owner") == "opencode"
+
+
+    def container_spec(name, template, args):
+        t = TEMPLATES[template]
+        mounts = [{"name": "tmp", "mountPath": "/tmp"}]
+        volumes = [{"name": "tmp", "emptyDir": {}}]
+        init = []
+        web_b64 = None
+        if template in ("static-web", "flutter-web"):
+            mounts.append({"name": "web", "mountPath": "/usr/share/nginx/html"})
+            volumes.append({"name": "web", "emptyDir": {}})
+            # nginx necesita escribir cache y PID aunque el root sea read-only.
+            volumes.append({"name": "nginx-cache", "emptyDir": {}})
+            mounts.append({"name": "nginx-cache", "mountPath": "/var/cache/nginx"})
+            volumes.append({"name": "nginx-run", "emptyDir": {}})
+            mounts.append({"name": "nginx-run", "mountPath": "/var/run"})
+            files_b64 = args.get("files_base64")
+            if files_b64:
+                try:
+                    raw = base64.b64decode(files_b64, validate=True)
+                except Exception:
+                    raise K8sError(400, "files_base64 no es base64 válido")
+                raw = validate_artifact(raw)
+                web_b64 = base64.b64encode(raw).decode("ascii")
+                # El tarball viaja en un ConfigMap: sin token en 'projects' ni egress al API.
+                volumes.append({"name": "web-artifact", "configMap": {"name": name + "-web"}})
+                init.append({
+                    "name": "unpack-web",
+                    "image": t["image"],
+                    "command": ["/bin/sh", "-c"],
+                    "args": ["tar -xzf /artifacts/site.tgz -C /work"],
+                    "volumeMounts": [
+                        {"name": "web-artifact", "mountPath": "/artifacts", "readOnly": True},
+                        {"name": "web", "mountPath": "/work"},
+                    ],
+                    "resources": {"requests": {"cpu": "50m", "memory": "32Mi"}, "limits": {"cpu": "200m", "memory": "128Mi"}},
+                    "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}},
+                })
+            volumes.append({"name": "nginx-conf", "configMap": {"name": name + "-nginx"}})
+            mounts.append({"name": "nginx-conf", "mountPath": "/etc/nginx/conf.d", "readOnly": True})
+        else:
+            src = args.get("source")
+            if not src or len(src) > 256 * 1024:
+                raise K8sError(400, "source requerido (<=256 KiB)")
+            volumes.append({"name": "code", "configMap": {"name": name + "-code"}})
+            mounts.append({"name": "code", "mountPath": "/app", "readOnly": True})
+        return {
+            "name": name,
+            "image": t["image"],
+            "imagePullPolicy": "IfNotPresent",
+            "command": t.get("cmd"),
+            "ports": [{"name": "http", "containerPort": t["port"]}],
+            "env": [{"name": key, "value": str(val)} for key, val in sorted(args.get("env", {}).items())
+                    if re.fullmatch(r"[A-Z_][A-Z0-9_]*", key) and len(str(val)) < 1024][:20],
+            "resources": {"requests": {"cpu": t["cpu"], "memory": t["mem"]}, "limits": {"cpu": t["cpuMax"], "memory": t["memMax"]}},
+            "volumeMounts": mounts,
+            "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}},
+        }, volumes, init, web_b64
+
+
+    def project_create(args):
+        name = args.get("name", "")
+        template = args.get("template", "")
+        if not valid_name(name):
+            raise K8sError(400, "nombre inválido o reservado: " + str(name))
+        if template not in TEMPLATES:
+            raise K8sError(400, "plantilla no permitida: " + str(template))
+        t = TEMPLATES[template]
+        labels_ = labels(name)
+        spec, volumes, init, web_b64 = container_spec(name, template, args)
+        dep = {
+            "apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": name, "namespace": NS, "labels": labels_},
+            "spec": {
+                "replicas": 1,
+                "strategy": {"type": "Recreate"},
+                "selector": {"matchLabels": labels_},
+                "template": {
+                    "metadata": {"labels": labels_},
+                    "spec": {
+                        "automountServiceAccountToken": False,
+                        "nodeSelector": {"eu.elarreglador/worker": "true"},
+                        "initContainers": init,
+                        "containers": [spec],
+                        "volumes": volumes,
+                    },
+                },
+            },
+        }
+        svc = {
+            "apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": name, "namespace": NS, "labels": labels_},
+            "spec": {"type": "ClusterIP", "selector": labels_,
+                     "ports": [{"name": "http", "port": 8080, "targetPort": t["port"], "protocol": "TCP"}]},
+        }
+        host = name + "." + DOMAIN
+        ing = {
+            "apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+            "metadata": {
+                "name": name, "namespace": NS, "labels": labels_,
+                "annotations": {
+                    "cert-manager.io/cluster-issuer": "letsencrypt-http",
+                    "nginx.ingress.kubernetes.io/force-ssl-redirect": "true",
+                },
+            },
+            "spec": {
+                "ingressClassName": "nginx",
+                "rules": [{"host": host, "http": {"paths": [{"path": "/", "pathType": "Prefix", "backend": {"service": {"name": name, "port": {"number": 8080}}}}]}}],
+                "tls": [{"hosts": [host], "secretName": name + "-elarreglador-eu-tls"}],
+            },
+        }
+        created = []
+        if template in ("python-api", "node-api"):
+            cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name + "-code", "namespace": NS, "labels": labels_}, "data": {t["source"]: args.get("source", "")}}
+            k8s("POST", "/api/v1/namespaces/{}/configmaps".format(NS), cm)
+            created.append("configmap/" + name + "-code")
+        if template in ("static-web", "flutter-web"):
+            placeholder = "  location = / { try_files /index.html @empty; }\n  location @empty { default_type text/plain; return 200 'OpenCode provisioned project\\n'; }\n"
+            if t.get("spa"):
+                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" + placeholder + "  location / { try_files $uri $uri/ /index.html; }\n  location = /flutter_service_worker.js { add_header Cache-Control \"no-cache\"; }\n}\n"
+            else:
+                conf = "server { listen 8080; root /usr/share/nginx/html; index index.html;\n" + placeholder + "  location / { try_files $uri $uri/ =404; }\n}\n"
+            cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name + "-nginx", "namespace": NS, "labels": labels_}, "data": {"default.conf": conf}}
+            k8s("POST", "/api/v1/namespaces/{}/configmaps".format(NS), cm)
+            created.append("configmap/" + name + "-nginx")
+            if web_b64:
+                cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name + "-web", "namespace": NS, "labels": labels_}, "binaryData": {"site.tgz": web_b64}}
+                k8s("POST", "/api/v1/namespaces/{}/configmaps".format(NS), cm)
+                created.append("configmap/" + name + "-web")
+        k8s("POST", "/apis/apps/v1/namespaces/{}/deployments".format(NS), dep)
+        created.append("deployment/" + name)
+        k8s("POST", "/api/v1/namespaces/{}/services".format(NS), svc)
+        created.append("service/" + name)
+        k8s("POST", "/apis/networking.k8s.io/v1/namespaces/{}/ingresses".format(NS), ing)
+        created.append("ingress/" + name)
+        audit("project_create", name + " template=" + template)
+        return {"name": name, "template": template, "url": "https://" + host, "status": "creating", "created": created}
+
+
+    def label_query(name):
+        return urllib.parse.urlencode({"labelSelector": "owner=opencode,project=" + name})
+
+
+    def project_list(args):
+        deps = k8s("GET", "/apis/apps/v1/namespaces/{}/deployments?{}".format(NS, urllib.parse.urlencode({"labelSelector": "owner=opencode"})))
+        out = []
+        for d in deps.get("items", []):
+            n = d["metadata"]["name"]
+            out.append({"name": n, "template": d["metadata"].get("labels", {}).get("template", "?"), "ready": d.get("status", {}).get("readyReplicas", 0), "url": "https://" + n + "." + DOMAIN})
+        return {"projects": out}
+
+
+    def project_status(args):
+        name = args.get("name", "")
+        if not valid_name(name) or not owned(name):
+            raise K8sError(404, "proyecto no encontrado o no propiedad de opencode")
+        dep = k8s("GET", "/apis/apps/v1/namespaces/{}/deployments/{}".format(NS, name))
+        pods = k8s("GET", "/api/v1/namespaces/{}/pods?{}".format(NS, label_query(name)))
+        phases = [p.get("status", {}).get("phase") for p in pods.get("items", [])]
+        ing = k8s("GET", "/apis/networking.k8s.io/v1/namespaces/{}/ingresses/{}".format(NS, name))
+        tls = ing.get("spec", {}).get("tls", [{}])[0].get("secretName")
+        return {"name": name, "ready": dep.get("status", {}).get("readyReplicas", 0), "replicas": dep.get("spec", {}).get("replicas", 1), "pods": phases, "url": "https://" + name + "." + DOMAIN, "tls_secret": tls}
+
+
+    def project_logs(args):
+        name = args.get("name", "")
+        if not valid_name(name) or not owned(name):
+            raise K8sError(404, "proyecto no encontrado o no propiedad de opencode")
+        tail = min(max(int(args.get("tail", 100)), 1), 500)
+        pods = k8s("GET", "/api/v1/namespaces/{}/pods?{}".format(NS, label_query(name)))
+        items = pods.get("items", [])
+        if not items:
+            return {"name": name, "logs": "(sin pods)"}
+        pod = items[0]["metadata"]["name"]
+        statuses = (items[0].get("status", {}).get("initContainerStatuses") or []) + \
+                   (items[0].get("status", {}).get("containerStatuses") or [])
+        waiting = [s["state"]["waiting"] for s in statuses if s.get("state", {}).get("waiting")]
+        if waiting:
+            return {"name": name, "pod": pod, "state": "waiting",
+                    "reason": waiting[0].get("reason", ""), "message": waiting[0].get("message", ""),
+                    "logs": "(contenedor en espera)"}
+        raw = k8s("GET", "/api/v1/namespaces/{}/pods/{}/log?tail={}".format(NS, pod, tail))
+        return {"name": name, "pod": pod, "logs": raw if isinstance(raw, str) else json.dumps(raw)[:4000]}
+
+
+    def project_delete(args):
+        name = args.get("name", "")
+        if not valid_name(name) or not owned(name):
+            raise K8sError(404, "proyecto no encontrado o no propiedad de opencode")
+        q = label_query(name)
+        deleted = []
+        for plural, group in (("ingresses", "networking.k8s.io/v1"), ("services", "v1"), ("deployments", "apps/v1"), ("configmaps", "v1")):
+            lst = k8s("GET", "/apis/{}/namespaces/{}/{}?{}".format(group, NS, plural, q)) if group != "v1" else k8s("GET", "/api/v1/namespaces/{}/{}?{}".format(NS, plural, q))
+            for obj in lst.get("items", []):
+                n = obj["metadata"]["name"]
+                path = "/apis/{}/namespaces/{}/{}/{}".format(group, NS, plural, n) if group != "v1" else "/api/v1/namespaces/{}/{}/{}".format(NS, plural, n)
+                k8s("DELETE", path)
+                deleted.append({"ingresses": "ingress", "services": "service", "deployments": "deployment", "configmaps": "configmap"}[plural] + "/" + n)
+        audit("project_delete", name)
+        return {"name": name, "deleted": deleted}
+
+
+    TOOLS = {
+        "project_create": ("Crea un proyecto en projects con plantilla permitida y le da un Ingress.", {"name": "string", "template": "string", "source": "string", "files_base64": "string", "env": "object", "tail": "integer"}, project_create),
+        "project_list": ("Lista los proyectos creados por opencode.", {}, project_list),
+        "project_status": ("Estado, pods y URL de un proyecto propio.", {"name": "string"}, project_status),
+        "project_logs": ("Cola de logs de un proyecto propio.", {"name": "string", "tail": "integer"}, project_logs),
+        "project_delete": ("Borra solo los recursos del proyecto propio.", {"name": "string"}, project_delete),
+    }
+    REQUIRED = {
+        "project_create": ["name", "template"],
+        "project_status": ["name"], "project_logs": ["name"], "project_delete": ["name"],
+    }
+
+
+    def tool_list():
+        out = []
+        for n, (desc, props, _) in TOOLS.items():
+            out.append({"name": n, "description": desc, "inputSchema": {"type": "object", "properties": {k: {"type": v} for k, v in props.items()}, "required": REQUIRED.get(n, [])}})
+        return {"tools": out}
+
+
+    def tool_call(name, arguments):
+        if name not in TOOLS:
+            raise K8sError(404, "herramienta desconocida: " + str(name))
+        for r in REQUIRED.get(name, []):
+            if r not in arguments:
+                raise K8sError(400, "falta parámetro: " + r)
+        try:
+            result = TOOLS[name][2](arguments)
+            return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}], "isError": False}
+        except K8sError as exc:
+            audit("tool_call", name + " -> " + str(exc.status), ok=False)
+            return {"content": [{"type": "text", "text": "ERROR {}: {}".format(exc.status, exc.message)}], "isError": True}
+
+
+    def rpc(msg):
+        method = msg.get("method")
+        mid = msg.get("id")
+        params = msg.get("params") or {}
+        if method == "initialize":
+            ver = params.get("protocolVersion") or "2025-06-18"
+            return {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": ver, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "dlab-provisioner", "version": "1.0.0"}}}
+        if method in ("notifications/initialized", "notifications/cancelled"):
+            return None
+        if method == "ping":
+            return {"jsonrpc": "2.0", "id": mid, "result": {}}
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": mid, "result": tool_list()}
+        if method == "tools/call":
+            return {"jsonrpc": "2.0", "id": mid, "result": tool_call(params.get("name"), params.get("arguments") or {})}
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
+
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _send(self, status, body=b"", ctype="application/json"):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def _auth(self):
+            if not TOKEN:
+                return False
+            h = self.headers.get("Authorization", "")
+            return hmac.compare_digest(h, "Bearer " + TOKEN)
+
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/healthz":
+                self._send(200, b'{"ok":true}')
+            elif path == "/api/projects" and self._auth():
+                self._send(200, json.dumps(project_list({})).encode())
+            else:
+                self._send(404, b'{"error":"not found"}')
+
+        def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/mcp":
+                if not self._auth():
+                    self._send(401, b'{"error":"unauthorized"}')
+                    return
+                if not rate_ok():
+                    self._send(429, b'{"error":"rate limited"}')
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if length > 512 * 1024:
+                    self._send(413, b'{"error":"too large"}')
+                    return
+                raw = self.rfile.read(length)
+                try:
+                    msg = json.loads(raw)
+                except Exception:
+                    self._send(400, b'{"error":"invalid json"}')
+                    return
+                resp = rpc(msg)
+                if resp is None:
+                    self._send(202)
+                else:
+                    self._send(200, json.dumps(resp, ensure_ascii=False).encode())
+            else:
+                self._send(404, b'{"error":"not found"}')
+
+        def do_DELETE(self):
+            self._send(405, b'{"error":"use MCP tools"}')
+
+
+    if __name__ == "__main__":
+        ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()

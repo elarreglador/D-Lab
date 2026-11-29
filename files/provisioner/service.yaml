@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: provisioner-api
+  namespace: provisioner
+  labels:
+    app: provisioner
+spec:
+  type: ClusterIP
+  clusterIP: 10.108.0.50
+  selector:
+    app: provisioner
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: provisioner
+  labels:
+    name: provisioner
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: projects
+  labels:
+    name: projects

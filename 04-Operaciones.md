@@ -32,7 +32,7 @@
 
 - SSH hosts: D1 `192.168.1.11`, D2 `192.168.1.12`, puerto 9622 (alias `D1`/`D2` en `~/.ssh/config`).
 - kubectl vía `KUBECTL_HOST` (alias `server`; p. ej. DV0 con kubeconfig a `https://10.8.0.11:6443`).
-- Servicios públicos servidos por el cluster: `elarreglador.eu` (landing, público), `grafana.elarreglador.eu`, `nodered.elarreglador.eu` (con login).
+- Servicios públicos servidos por el cluster: `elarreglador.eu` (landing, público), `grafana.elarreglador.eu`, `nodered.elarreglador.eu`, `adguard.elarreglador.eu` (con login propio) y **OpenCode** en `opencode.elarreglador.eu` (contraseña propia del servidor + emparejamiento; sin relación con la clave web compartida). Multimedia/Jellyfin/qBittorrent/aMule también tienen WebUI pública con login; MariaDB y el bot de Telegram son internos.
 
 ### Requisitos de operación (hosts)
 

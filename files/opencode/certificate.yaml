@@ -1,0 +1,13 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: opencode-elarreglador-eu
+  namespace: opencode
+spec:
+  commonName: opencode.elarreglador.eu
+  dnsNames:
+    - opencode.elarreglador.eu
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-http
+  secretName: opencode-elarreglador-eu-tls

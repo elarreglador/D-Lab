@@ -1,26 +1,27 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: ollama-allow
-  namespace: ia
+  name: provisioner-allow
+  namespace: provisioner
 spec:
   podSelector:
     matchLabels:
-      app: ollama
+      app: provisioner
   policyTypes:
     - Ingress
     - Egress
   ingress:
+    # Solo el sandbox de OpenCode puede hablar con el API de aprovisionamiento.
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: pods
+              kubernetes.io/metadata.name: opencode
+          podSelector:
+            matchLabels:
+              app: opencode
       ports:
         - protocol: TCP
-          port: 11434
-    - ports:
-        - protocol: TCP
-          port: 11434
+          port: 8080
   egress:
     - to:
         - namespaceSelector:
@@ -29,26 +30,18 @@ spec:
           podSelector:
             matchLabels:
               k8s-app: kube-dns
-        - ipBlock:
-            cidr: 10.96.0.0/12
       ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+    # API Server de Kubernetes. kube-proxy hace DNAT: la política ve la IP real
+    # del endpoint (192.168.1.21/.22:6443), no el ClusterIP 10.96.0.1:443.
     - to:
         - ipBlock:
-            cidr: 104.16.0.0/12
+            cidr: 192.168.1.21/32
         - ipBlock:
-            cidr: 172.64.0.0/13
-        - ipBlock:
-            cidr: 173.245.48.0/20
-        - ipBlock:
-            cidr: 198.41.128.0/17
-        - ipBlock:
-            cidr: 190.93.240.0/20
-        - ipBlock:
-            cidr: 188.114.96.0/20
+            cidr: 192.168.1.22/32
       ports:
         - protocol: TCP
-          port: 443
+          port: 6443

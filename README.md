@@ -21,13 +21,14 @@ D-Lab aloja servicios personales que el propietario usa y vigila. Los siguientes
 | **Landing** | Página de bienvenida: quién es el propietario y qué proyectos tiene | pública | [elarreglador.eu](https://elarreglador.eu) |
 | **Grafana** | Paneles con gráficas: salud del cluster, hosts y DV0 en tiempo real | con login (Grafana) | [grafana.elarreglador.eu](https://grafana.elarreglador.eu) |
 | **Node-RED** | Herramienta visual para conectar dispositivos y servicios | con login (Node-RED) | [nodered.elarreglador.eu](https://nodered.elarreglador.eu) |
+| **AdGuard Home** | DNS de la LAN con filtrado de anuncios y rastreadores | con login (AdGuard) | [adguard.elarreglador.eu](https://adguard.elarreglador.eu) |
+| **OpenCode** | Asistente de programación en el cluster: proyectos nuevos, sesiones persistentes y navegación por MCP; modelos gratuitos sin cuenta | con contraseña propia (usuario `opencode`) | [opencode.elarreglador.eu](https://opencode.elarreglador.eu) |
 | **SDR** | Radio definida por software (RTL-SDR v3 + Ham It Up, `rtl_tcp`) | pública, un cliente a la vez | `sdr.elarreglador.eu:1234` |
 | **Multimedia** *(ej.)* | Jellyfin + qBittorrent (torrent) + aMule (eDonkey/KAD) — simplificado 2026-08-29, retirados Jellyseerr/Sonarr/Radarr/Prowlarr/FlareSolverr/es-badge | solo en casa (LAN) + WebUI públicas con login | `192.168.1.53` Jellyfin, `192.168.1.58` qBittorrent, `192.168.1.54` aMule (MetalLB) |
-| **IA local** *(ej.)* | Ollama con modelos qwen2.5-coder:3b y otros ≤3B | solo LAN/WireGuard | `192.168.1.31:31434` / `10.8.0.11:31434` |
 | **Telegram bot** *(ej.)* | Notificaciones internas del cluster | interno (sin ingress) | `telegram-bot.pods.svc:8080` |
 | **MariaDB** | Base de datos interna de los servicios | interna | sin acceso exterior |
 
-> **Notas de acceso:** Grafana y Node-RED piden usuario y contraseña; la landing y la SDR son públicas por decisión deliberada — un salón abierto a la calle, pero los cuartos de máquinas con llave. Multimedia e IA local solo responden en la red de casa (o vía WireGuard en el caso de la IA) y MariaDB/Telegram bot solo dentro del propio cluster. Los ejemplos de la tabla no son exhaustivos: puede haber más aplicaciones desplegadas — consulte [03-Aplicaciones.md](./03-Aplicaciones.md) y [README-TECH.md](./README-TECH.md).
+> **Notas de acceso:** Grafana y Node-RED piden usuario y contraseña; la landing y la SDR son públicas por decisión deliberada — un salón abierto a la calle, pero los cuartos de máquinas con llave. Multimedia solo responde en la red de casa y MariaDB/Telegram bot solo dentro del propio cluster. La IA local (Ollama) se retiró del cluster el 2026-11-16; desde el 2026-11-28 la sustituye OpenCode, con modelos gratuitos y contraseña propia (no comparte la clave web). Los ejemplos de la tabla no son exhaustivos: puede haber más aplicaciones desplegadas — consulte [03-Aplicaciones.md](./03-Aplicaciones.md) y [README-TECH.md](./README-TECH.md).
 
 ## ¿Cómo funciona por dentro?
 
@@ -62,7 +63,8 @@ Internet ──> DV0 (nube, 82.223.50.169, WireGuard 10.8.0.1, nginx stream)
 - **Ver** la landing pública (sin contraseña).
 - **Sintonizar** la SDR en `sdr.elarreglador.eu:1234` con GQRX (un cliente a la vez, sin autenticación).
 - **Entrar** en Grafana/Node-RED si dispone de cuenta.
-- Nada más por diseño: multimedia, IA local, bases de datos y bots son internos o solo LAN.
+- **Entrar** en OpenCode si dispone de su contraseña (usuario `opencode`); la primera vez desde cada dispositivo hay que emparejarlo. Los modelos gratuitos no requieren cuenta.
+- Nada más por diseño: multimedia, bases de datos y bots son internos o solo LAN. La IA local se retiró el 2026-11-16.
 
 ## Limitaciones honestas
 
@@ -77,14 +79,14 @@ Internet ──> DV0 (nube, 82.223.50.169, WireGuard 10.8.0.1, nginx stream)
 - **[03-Aplicaciones.md](./03-Aplicaciones.md)** — inventario autoritativo de aplicaciones, workloads, imágenes, almacenamiento y exposición. **Fuente de verdad** para la lista de servicios (los ejemplos de este README son un resumen).
 - **[04-Operaciones.md](./04-Operaciones.md)** — apagado y arranque controlado (`scripts/D-lab_stop.sh` / `D-lab_start.sh`).
 - **[Hardware.md](./Hardware.md)** — ficha técnica verificada del OptiPlex 3050 Micro.
-- **[Benchmark-LLM.md](./Benchmark-LLM.md)** — comparativa de modelos Ollama ≤3B en el cluster.
+- **[Benchmark-LLM.md](./Benchmark-LLM.md)** — comparativa histórica de modelos Ollama ≤3B (retirados del cluster el 2026-11-16).
 - **00-Requisitos.md / 01-Network.md / 02-vm.md** — capas de red, virtualización y requisitos; 00 y 02 son parcialmente históricos (describen el cluster inicial de 2 contenedores).
 - **[incidentes/](./incidentes/)**, **[files/](./files/)**, **[scripts/](./scripts/)** — postmortems, manifiestos K8s y scripts de despliegue.
 
 ## Estado del proyecto
 
-- Servicios públicos verificados (HTTPS 200 / `RTL0` en SDR): landing, Grafana y Node-RED en producción; SDR operativa; multimedia e IA local en LAN operativas.
-- Fases completadas hasta **Fase 14B** (telegram-bot interno y cluster-ai con polling + IA live Ollama `qwen2.5-coder:3b`); Fase 14C (RAG docs) en curso; 14D/E pendientes — ver [TODO.md](./TODO.md).
+- Servicios públicos verificados (HTTPS 200 / `RTL0` en SDR): landing, Grafana, Node-RED, AdGuard, SDR y OpenCode en producción; multimedia en LAN operativa.
+- Fases completadas hasta **Fase 13 en progreso**; Fase 14 (Cluster AI) **retirada** el 2026-11-16 (IA local eliminada del cluster) — ver [TODO.md](./TODO.md). OpenCode en producción desde el 2026-11-28 (modelos free, workspace persistente).
 - En marcha: tercer ordenador de control (D3) para quorum etcd 2→3 y HA real.
 
 ---

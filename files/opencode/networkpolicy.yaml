@@ -1,0 +1,68 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opencode-allow
+  namespace: opencode
+spec:
+  podSelector:
+    matchLabels:
+      app: opencode
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Solo el reverse proxy público; el listener de OpenCode ya exige password.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 4096
+  egress:
+    # Única excepción al aislamiento: el API de aprovisionamiento. kube-proxy
+    # hace DNAT antes de la política, así que hay que seleccionar el POD destino
+    # (namespace+etiqueta), no la IP del Service. El resto de 10.96.0.0/12 y de
+    # 10.244.0.0/16 sigue bloqueado.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: provisioner
+          podSelector:
+            matchLabels:
+              app: provisioner
+      ports:
+        - protocol: TCP
+          port: 8080
+    # DNS del cluster (CoreDNS).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Internet para el proveedor de modelos y el navegador MCP. Se excluyen
+    # el CIDR de Services (API), el de pods, la LAN y WireGuard: el agente no
+    # puede alcanzar Kubernetes ni los hosts aunque lo intente.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.96.0.0/12
+              - 10.244.0.0/16
+              - 192.168.1.0/24
+              - 10.8.0.0/24
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80

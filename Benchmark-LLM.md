@@ -1,5 +1,6 @@
-# Benchmark de modelos LLM (≤3B) — Ollama en el cluster D-Lab
+# Benchmark de modelos LLM (≤3B) — Ollama en el cluster D-Lab (HISTÓRICO)
 
+> **Retirado 2026-11-16**: Ollama y el namespace `ia` se eliminaron del cluster. Este documento se conserva como referencia histórica; los modelos ya no están desplegados.
 Resultados de los benchmarks de generación de código realizados sobre el pod
 Ollama del namespace `ia` (cluster K8s D-Lab). Documento de resultados; la
 sección de la aplicación está en `03-Aplicaciones.md`.
