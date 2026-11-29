@@ -24,6 +24,43 @@ spec:
       securityContext:
         runAsNonRoot: true
         fsGroup: 10001
+      # La imagen ghcr.io/anomalyco/opencode es Alpine mínimo y no trae git;
+      # además el contenedor principal lleva readOnlyRootFilesystem: true.
+      # Un initContainer sin root copia /usr de una imagen Alpine con git a un
+      # emptyDir compartido. El wrapper es imprescindible: el libcurl de la
+      # imagen base no sirve para git-remote-https ("Error relocating ...
+      # symbol not found") y el exec-path quedaría fuera del reach del shell.
+      initContainers:
+        - name: git-install
+          image: alpine/git:v2.52.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              cp -r /usr /opt/gitroot/
+              mkdir -p /opt/gitroot/bin
+              cat > /opt/gitroot/bin/git <<'WRAP'
+              #!/bin/sh
+              export LD_LIBRARY_PATH=/opt/gitroot/usr/lib:/opt/gitroot/lib
+              export GIT_EXEC_PATH=/opt/gitroot/usr/libexec/git-core
+              export GIT_TEMPLATE_DIR=/opt/gitroot/usr/share/git-core/templates
+              exec /opt/gitroot/usr/bin/git "$@"
+              WRAP
+              chmod +x /opt/gitroot/bin/git
+          volumeMounts:
+            - name: gitroot
+              mountPath: /opt/gitroot
       containers:
         - name: opencode
           image: ghcr.io/anomalyco/opencode:2.4.2
@@ -38,6 +75,10 @@ spec:
           env:
             - name: HOME
               value: /home/opencode
+            # git vive en el emptyDir del initContainer; se antepone su wrapper
+            # al PATH por delante de los binarios de la imagen base.
+            - name: PATH
+              value: /opt/gitroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             - name: OPENCODE_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -75,6 +116,9 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /home/opencode
+            - name: gitroot
+              mountPath: /opt/gitroot
+              readOnly: true
             - name: config
               mountPath: /home/opencode/.config/opencode/opencode.jsonc
               subPath: opencode.jsonc
@@ -147,6 +191,8 @@ spec:
         - name: instructions
           configMap:
             name: opencode-config
+        - name: gitroot
+          emptyDir: {}
         - name: tmp
           emptyDir: {}
         - name: browser-cache

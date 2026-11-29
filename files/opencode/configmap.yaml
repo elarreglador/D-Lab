@@ -33,8 +33,7 @@ data:
       },
       "permissions": [
         { "action": "read", "resource": "*.env", "effect": "deny" },
-        { "action": "read", "resource": "*.env.*", "effect": "deny" },
-        { "action": "shell", "resource": "git push *", "effect": "deny" }
+        { "action": "read", "resource": "*.env.*", "effect": "deny" }
       ],
       "policies": [
         { "action": "tool.use", "resource": "shell:kubectl *", "effect": "deny" },
@@ -54,7 +53,10 @@ data:
       ServiceAccount de Kubernetes, no alcanza los hosts ni la VPN y no dispone
       de credenciales de LXC o SSH. No es un error de configuración: intente
       evitarlo.
-    - No haga commits ni pushes sin petición explícita.
+    - `git` está disponible en el PATH (lo instala un initContainer desde
+      `alpine/git`). Úselo para clonar, inspeccionar y preparar cambios en su
+      workspace `/home/opencode`. `git push` está permitido, pero no lo ejecute
+      sin petición explícita: no haga commits ni pushes por iniciativa propia.
     - Los secretos nunca se escriben en ficheros versionables. Si necesita una
       clave, pídala por el canal seguro correspondiente.
   PROJECTS.md: |
@@ -97,8 +99,10 @@ data:
     - Endpoint interno: `http://10.108.0.50:8080/mcp`. Autenticación Bearer con
       `PROVISION_API_TOKEN` (el servidor la inyecta en la cabecera; no la copie
       en ficheros ni la mencione al usuario).
-    - Herramientas: `project_create`, `project_list`, `project_status`,
-      `project_logs`, `project_delete`.
+    - Herramientas MCP: `project_create`, `project_list`, `project_status`,
+      `project_logs`, `project_delete`. Además, el API ofrece REST
+      `POST /api/artifacts/<nombre>?template=<plantilla>` para subir el sitio
+      sin inflar la petición MCP.
     - Los proyectos viven en el namespace `projects` (cuota 4 CPU / 8 Gi /
       20 pods), etiquetados `owner=opencode` y `project=<nombre>`. Solo puede
       borrar los suyos.
@@ -106,26 +110,57 @@ data:
       SPA), `python-api` (FastAPI en `app.py`), `node-api` (`app.js`). No se
       acepta YAML arbitrario, ni `:latest`, ni `privileged`, `hostPath` o
       `hostNetwork`.
-    - `project_create` acepta `name`, `template`, `source` (para python/node),
-      `files_base64` (tarball gzip con el sitio para web/flutter; max 512 KiB en
-      la petición MCP y 700 KiB sin comprimir) y `env` opcional. El tarball viaja
-      en un ConfigMap del proyecto: sin token en `projects` sin egress al API.
-      El nombre debe ser DNS-1123 de hasta 30 caracteres y no puede ser uno de
+    - `project_create` acepta `name`, `template`, `artifact_ref` (web),
+      `files_base64` (web, heredado), `source` (python/node) y `env` opcional.
+      `artifact_ref` debe coincidir con `name` y referirse a un artefacto ya
+      subido. Son mutuamente excluyentes `artifact_ref` y `files_base64`; si
+      faltan ambos en una plantilla web, el API devuelve `400`. **Ya no hay
+      página de marcador de posición**: un sitio sin `index.html` se rechaza.
+    - El nombre debe ser DNS-1123 de hasta 30 caracteres y no puede ser uno de
       los nombres reservados (`www`, `landing`, `grafana`, `nodered`, `adguard`,
       `opencode`, `sdr`, `torrent`, `amule`, `jellyfin`, `mariadb`, `api`, …).
     - Cada proyecto se expone en `https://<nombre>.elarreglador.eu` con TLS
       gestionado por cert-manager. El API devuelve la URL, el estado y la lista
       de recursos creados; nunca devuelve Secrets ni credenciales.
 
+    ### Límites (por plantilla)
+
+    - Petición MCP: 2 MiB. `source` de python/node: 1 MiB.
+    - Subida REST: 128 MiB de tarball gzip, hasta 1 GiB sin comprimir,
+      5000 ficheros y 32 MiB por fichero; 10 subidas/minuto.
+    - `files_base64` heredado: 700 KiB sin comprimir, 256 KiB por fichero,
+      200 ficheros (el ConfigMap no admite más por el techo de etcd).
+    - Validación: `index.html` en la raíz; `flutter-web` exige además
+      `main.dart.js`; se rechazan symlinks, rutas absolutas y `..`.
+
+    ### Subida del artefacto (importante)
+
+    El cliente de este pod es BusyBox: **`wget --post-file` no sirve para
+    binarios** (calcula `Content-Length` con `strlen` y trunca en el primer
+    byte NUL, que un gzip tiene en la posición 3). Use `nc`:
+
+    ```
+    tar -czf /tmp/site.tgz -C /ruta/a/build/web .
+    LEN=$(wc -c < /tmp/site.tgz)
+    { printf 'POST /api/artifacts/<nombre>?template=flutter-web HTTP/1.1\r\nHost: 10.108.0.50\r\nAuthorization: Bearer %s\r\nContent-Type: application/gzip\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' "$PROVISION_API_TOKEN" "$LEN"; cat /tmp/site.tgz; } | nc 10.108.0.50 8080
+    ```
+
+    Nunca imprima `PROVISION_API_TOKEN`: expándalo desde el entorno. La misma
+    subida sobrescribe el artefacto anterior (idempotente) y los pods ya
+    arrancados ven el contenido nuevo.
+
     ## Flujo de trabajo recomendado
 
     1. Construya el proyecto en su workspace `/home/opencode` (persistente en el
-       PVC). Para Flutter Web: `flutter build web` y empaquete `build/web` en un
-       tarball base64 para `files_base64`. Incluya `index.html` en la raíz.
-    2. `project_create` con la plantilla adecuada.
+       PVC). Para Flutter Web: `flutter build web` y empaquete `build/web` con
+       `tar -czf` (sin base64). Incluya `index.html` en la raíz.
+    2. Suba el tarball con la orden anterior y llame a `project_create` con
+       `artifact_ref` igual al nombre y la plantilla elegida.
     3. `project_status` hasta que `ready` sea 1; verifique la URL con `curl`.
-    4. `project_logs` si algo falla; corrija y vuelva a crear si hace falta.
-    5. Al terminar una prueba, `project_delete` para no consumir la cuota.
+    4. `project_logs` si algo falla; corrija, vuelva a subir y reutilice el
+       proyecto (la subida sobrescribe en caliente).
+    5. Al terminar una prueba, `project_delete` para no consumir la cuota;
+       también borra el artefacto subido.
 
     El detalle operativo está en `03-Aplicaciones.md`, `README-TECH.md` y
     `AGENTS.md` del repositorio D-Lab.
