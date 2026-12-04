@@ -152,6 +152,25 @@ echo
 echo "[3/5] Configurando CronJobs de organization aMule (música y vídeo)..."
 cat "$MM/amule-music-organizer.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 echo "  CronJob amule-music-organizer aplicado (*/29 * * * *, Forbid, activeDeadline 600s)"
+if [ -f "$MM/cover-art.py" ]; then
+  echo "  -> carátulas de música (ConfigMap del script + CronJob music-cover-art)..."
+  # El script se entrega como binaryData: kubectl corre en el host remoto y allí
+  # no existe el repo, así que se genera el YAML aquí y se envía por stdin.
+  SCRIPT_B64="$(base64 -w0 "$MM/cover-art.py")"
+  cat <<EOF | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: music-cover-art-script
+  namespace: multimedia
+binaryData:
+  cover-art.py: $SCRIPT_B64
+EOF
+  cat "$MM/music-cover-art.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+  echo "  ConfigMap music-cover-art-script + CronJob music-cover-art aplicados (10,39 * * * *)"
+else
+  echo "  AVISO: files/multimedia/cover-art.py no existe; se omite el Job de carátulas"
+fi
 cat "$MM/amule-inbox-router.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 echo "  CronJob amule-inbox-router aplicado (*/10 * * * *, Forbid, activeDeadline 600s)"
 echo "  (mueve el vídeo suelto de la raíz de /data/amule/incoming a /data/media/movies"

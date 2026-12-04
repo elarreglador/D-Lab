@@ -1,0 +1,176 @@
+# Busca carátulas reales para la librería "Música" de Jellyfin.
+#
+# El script vive en files/multimedia/cover-art.py y se entrega como ConfigMap
+# music-cover-art-script (binaryData, generado por deploy-multimedia.sh). Así se
+# puede compilar y probar en local con python3 -m py_compile antes de desplegar.
+#
+# Diseño (specs/03-caratulas-musica.md):
+#   - Sólo escribe imagen cuando MusicBrainz + Cover Art Archive (o, como
+#     respaldo, la iTunes Search API) dan una coincidencia fiable; si no,
+#     registra SIN COINCIDENCIA y no inventa nada. Los fallos de red no se
+#     cachean como "sin coincidencia".
+#   - Escribe cover.jpg/cover.png junto a las canciones (Jellyfin da prioridad
+#     a la imagen externa aunque EnableInternetProviders esté en false) y
+#     incrusta la misma imagen como APIC en los .mp3, sin tocar otros tags.
+#   - Propaga la imagen que ya muestra Jellyfin a TODOS los MP3 del álbum, para
+#     que los clientes que piden /Items/<songId>/Images/Primary también la vean.
+#   - Para las canciones sin imagen de álbum, busca el arte del SENCILLO en
+#     iTunes (entity=song) y lo incrusta sólo en ese MP3 (nunca un cover.jpg).
+#   - Caches: .cover-art-cache.json (álbumes) y .track-art-cache.json (temas);
+#     "ok" permanente, "none" reintentado a los 7 días. Idempotente.
+#
+# Se ejecuta a las :10 y :39, diez minutos después de amule-music-organizer
+# (:00 y :29), para ver ya los ficheros que acaba de mover.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: music-cover-art
+  namespace: multimedia
+  labels:
+    app.kubernetes.io/part-of: multimedia
+spec:
+  schedule: "10,39 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # MusicBrainz tarda ~14 s por consulta desde este clúster (medido 2026-11-30):
+      # 143 álbumes sin carátula -> ~35 min. El cache se guarda por álbum, así que
+      # si se agota el plazo la siguiente pasada continúa donde lo dejó.
+      activeDeadlineSeconds: 3600
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: multimedia
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            eu.elarreglador/worker: "true"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # mutagen no viene en python:3.11-alpine. Se instala en un emptyDir
+            # compartido para que el contenedor principal pueda seguir con
+            # readOnlyRootFilesystem: true (mismo patrón que el wrapper de git
+            # en el pod de OpenCode).
+            - name: install-mutagen
+              image: python:3.11-alpine
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: TMPDIR
+                  value: /tmp
+              command:
+                - python3
+                - -m
+                - pip
+                - install
+                - --no-cache-dir
+                - --disable-pip-version-check
+                - --target
+                - /opt/pylibs
+                - mutagen
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              volumeMounts:
+                - name: pylibs
+                  mountPath: /opt/pylibs
+                - name: tmp
+                  mountPath: /tmp
+          containers:
+            - name: cover-art
+              image: python:3.11-alpine
+              env:
+                - name: MUSIC_ROOT
+                  value: "/data/media/music"
+                - name: CACHE_PATH
+                  value: "/data/media/.cover-art-cache.json"
+                - name: TRACK_CACHE_PATH
+                  value: "/data/media/.track-art-cache.json"
+                - name: ENABLE_SINGLE_ART
+                  value: "true"
+                - name: JELLYFIN_URL
+                  value: "http://jellyfin:8096"
+                - name: JELLYFIN_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: jellyfin-apikey
+                      key: token
+                - name: MB_USER_AGENT
+                  value: "DLabMusicCovers/1.0 (https://elarreglador.eu; elarreglador_d-lab@protonmail.com)"
+                - name: LIMIT
+                  value: "0"
+                - name: ALBUM_FILTER
+                  value: ""
+                - name: MIN_SCORE
+                  value: "0.90"
+                - name: RETRY_DAYS
+                  value: "7"
+                - name: PYTHONPATH
+                  value: "/opt/pylibs"
+                - name: HOME
+                  value: "/tmp"
+                - name: TMPDIR
+                  value: "/tmp"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: 1
+                  memory: 512Mi
+              command:
+                - python3
+                - /opt/cover-art.py
+              volumeMounts:
+                - name: media
+                  mountPath: /data
+                - name: script
+                  mountPath: /opt/cover-art.py
+                  subPath: cover-art.py
+                - name: pylibs
+                  mountPath: /opt/pylibs
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: media
+              persistentVolumeClaim:
+                claimName: media-data
+            - name: script
+              configMap:
+                name: music-cover-art-script
+            - name: pylibs
+              emptyDir:
+                sizeLimit: 64Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 8Mi

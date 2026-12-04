@@ -64,6 +64,8 @@ aMule (música)  ficheros .mp3/.flac/.ogg/.m4a terminados en /data/amule/incomin
   |  lee ID3v2 → ID3v1 → nombre "Artista - Título"; sin apk/pip en runtime
   v
 / data/media/music/<Artista>/<Álbum>/   →  Jellyfin librería "Música" (music)
+  |  CronJob music-cover-art 10,39 * * * * (f): MB/CAA + respaldo iTunes → cover.jpg
+  |  + APIC en los .mp3; cache /data/media/.cover-art-cache.json (7 días para "none")
 
 (a) Job init-media-dirs (files/multimedia/init-media-dirs.yaml:29) crea/mantiene los symlinks
     idempotentes; si existe un directorio real lo migra con mv -n a /data/media y lo
@@ -111,6 +113,23 @@ aMule (música)  ficheros .mp3/.flac/.ogg/.m4a terminados en /data/amule/incomin
     mismo NFS, instantáneo. Latencia total descarga→pantalla: 1-70 min.
     Pasada inmediata: kubectl -n multimedia create job --from=cronjob/amule-inbox-router router-manual
     Postmortem: incidentes/20261005_amule-peliculas-inbox.md
+(f) CronJob music-cover-art (files/multimedia/music-cover-art.yaml), `verificado
+    2026-11-30`: 10,39 * * * * (10 min después de (d)), Forbid, startingDeadline
+    300, activeDeadline 3600, ttl 3600, imagen python:3.11-alpine con initContainer
+    que instala `mutagen` en un emptyDir `/opt/pylibs` (root FS de solo lectura),
+    runAsUser/Group 1000, fsGroup 1000, 100m/128Mi → 1 CPU/512Mi. El script
+    `files/multimedia/cover-art.py` se entrega como ConfigMap `music-cover-art-script`
+    (binaryData; generado por deploy-multimedia.sh). Busca carátulas **reales** en
+    MusicBrainz + Cover Art Archive (1 req/s, User-Agent con contacto) con respaldo
+    de iTunes Search API; exige título normalizado ≥0,90 y artista en créditos, y
+    prueba tanto los tags como los nombres de carpeta. Escribe `cover.jpg`/`cover.png`
+    junto al álbum (Jellyfin da prioridad a imagen externa) e incrusta APIC tipo 3
+    en los MP3 sin tocar otros tags. Salta álbumes que ya tienen imagen en Jellyfin
+    o fichero local. Cache `.cover-art-cache.json`: `ok` permanente, `none` 7 días;
+    los fallos de red **no** se cachean. `flock` evita solapamientos (los Jobs
+    manuales no respetan Forbid). Además propaga la imagen del álbum a TODOS sus
+    MP3 y busca arte del sencillo (iTunes entity=song) para los temas sin imagen,
+    con cache `.track-art-cache.json`. Detalle y gotchas: specs/03-caratulas-musica.md.
 ```
 
 - **qBittorrent (torrent)**: WebUI `https://torrent.elarreglador.eu` (LAN `192.168.1.58:8080`) login `elarreglador` (`/config/qBittorrent/qBittorrent.conf`). Subida `.torrent`/magnet con `savepath=/data/torrents/movies` (todo a `movies` por decisión operativa; si se categoriza `tv` va a `/data/torrents/tv → /data/media/tv`). `DefaultSavePath=/data/torrents` pero el Job garantiza que `/data/torrents/movies` y `/tv` son symlinks a `/data/media`. No hay wizard `*arr`.
@@ -149,6 +168,18 @@ kubectl -n multimedia wait --for=condition=complete job/organizer-manual --timeo
 kubectl -n multimedia logs job/organizer-manual        # → MOVIDO: <fichero> -> <Artista>/<Álbum> [tags|filename]
 kubectl -n multimedia exec deploy/amule -- find /data/media/music
 
+# Carátulas reales (sin esperar al schedule; 10,39 * * * *)
+kubectl -n multimedia create job --from=cronjob/music-cover-art covers-manual
+kubectl -n multimedia wait --for=condition=complete job/covers-manual --timeout=1800s
+kubectl -n multimedia logs job/covers-manual | tail -1   # → Resumen: N carátulas, ...
+kubectl -n multimedia exec deploy/jellyfin -- find /data/media/music -iname 'cover.*' | wc -l
+# Álbumes con imagen: Limit=1000 imprescindible (sin Limit pagina; Limit=0 devuelve 0)
+kubectl -n multimedia exec deploy/jellyfin -- curl -s \
+  -H "Authorization: MediaBrowser Token=$KEY, Client=cli, Device=cli, Version=1.0" \
+  --get --data-urlencode 'IncludeItemTypes=MusicAlbum' --data-urlencode 'Recursive=true' \
+  --data-urlencode 'ImageTypes=Primary' --data-urlencode 'Limit=1000' \
+  http://127.0.0.1:8096/Items    # → TotalRecordCount
+
 # Reconciliar la librería de música (idempotente; falla en voz alta si el token es inválido)
 kubectl -n multimedia delete job jellyfin-init-libraries --ignore-not-found
 cat files/multimedia/jellyfin-libraries.yaml | kubectl apply -f -
@@ -163,6 +194,20 @@ kubectl -n multimedia exec deploy/amule -- du -sh /data/amule/incoming   # → 5
 ```
 
 Prueba de música (`verificado 2026-10-01`): `amule-music-organizer-manual-2` → `Complete 1/1 5s`, `MOVIDO: Elvis Presley - Jailhouse Rock.mp3 -> Elvis Presley/Unknown Album [tags]` y `MOVIDO: The Beatles - Yesterday.mp3 -> The Beatles/Unknown Album [filename]`, y `GET /Items?recursive=true&includeItemTypes=Audio,MusicAlbum,MusicArtist` → `6` ítems (`MusicArtist "Elvis Presley"`, `MusicArtist "The Beatles"`, `Audio "Jailhouse Rock"`, …). Detalle en `incidentes/20261001_jellyfin-musica-aMule.md`.
+
+Prueba de carátulas (`verificado 2026-11-30`): antes **69/212** álbumes con imagen principal y **0** ficheros de imagen en disco; después **45** `cover.*` escritos y **81/212** álbumes con imagen, sin carátulas en disco pendientes de reconocer y sin temporales residuales. Caso comprobado: `ZZ Top/Eliminator` → `cover.jpg` de 112 856 B y APIC tipo 3 del mismo tamaño en `ZZTop - Sharp Dressed Man.mp3`, con `TPE1`/`TALB` intactos. Segunda pasada → `0 carátulas, 0 embebidos, 213 saltados` (idempotencia). MusicBrainz estuvo degradado (502/503, ~14 s/consulta) y el respaldo iTunes cubrió la mayoría; detalle en `specs/03-caratulas-musica.md`.
+
+Extensión a nivel de canción (`verificado 2026-11-30`): el cliente Android/TV ve el
+**listado de canciones**, y `/Items/<songId>/Images/Primary` daba 404 aunque el
+álbum tuviera imagen. El Job propaga ahora la carátula del álbum a todos sus MP3
+y, para los temas sin imagen, busca el **arte del sencillo** en iTunes (`entity=song`)
+-incrustándolo sólo en ese fichero, nunca un `cover.jpg` de álbum. Con reconciliación
+de APIC ya escritos y refresco dirigido (`imageRefreshMode=FullRefresh` +
+`replaceAllImages=true`), las canciones con imagen pasaron de **34 propias / 99 con
+alguna fuente** a **159 propias / 162 con alguna** (de 248). Quedan 86 sin imagen,
+casi todas piezas clásicas de recopilatorio sin carátula de sencillo identificable;
+se conserva el criterio «sólo carátulas reales». Cache adicional
+`/data/media/.track-art-cache.json` y flag `ENABLE_SINGLE_ART`. Detalle en `specs/03-caratulas-musica.md`.
 
 Prueba con fichero dummy 5 MiB `TEST_Video_Libre_2026-08-31.avi` (cabecera válida copiada de avi existente) creado en `/data/torrents/movies` vía `qbittorrent` pod: `MovieCount 2→3` y `TotalRecordCount 1` tras el `POST /Library/Refresh`; tras `rm` y nuevo scan `Total 0, MovieCount 2`.
 
