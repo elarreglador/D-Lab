@@ -12,6 +12,11 @@ module.exports = {
         username: "elarreglador",
         password: "__ADMIN_HASH__",
         permissions: "*"
+      },
+      {
+        username: "opencode",
+        password: "__OPENCODE_ADMIN_HASH__",
+        permissions: ["flows.read", "flows.write"]
       }
     ]
   },

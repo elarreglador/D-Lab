@@ -7,6 +7,7 @@ KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="pods"
 SECRET="nodered-settings"
 PASSWORD="${NODERED_PASSWORD:?Defina NODERED_PASSWORD con la clave del usuario de Node-RED}"
+OPENCODE_PASSWORD="${NODERED_OPENCODE_PASSWORD:?Defina NODERED_OPENCODE_PASSWORD con la clave del usuario opencode de Node-RED}"
 
 if [[ ! -f "$NODERED/settings.js.tpl" ]]; then
   echo "ERROR: no existe $NODERED/settings.js.tpl" >&2
@@ -22,14 +23,30 @@ if ! python3 -c "import bcrypt" 2>/dev/null; then
   exit 1
 fi
 
-echo "Generando hash bcrypt de la clave (sin escribirla en disco)..."
+echo "Generando hashes bcrypt de las claves (sin escribirlas en disco)..."
 ADMIN_HASH=$(python3 -c 'import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(rounds=12)).decode())' "$PASSWORD")
+OPENCODE_ADMIN_HASH=$(python3 -c 'import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(rounds=12)).decode())' "$OPENCODE_PASSWORD")
 
-echo "Generando credentialSecret aleatorio..."
-CREDENTIAL_SECRET=$(head -c 32 /dev/urandom | base64 -w0 | tr -d '=/+' | head -c 32)
+# Preservar credentialSecret si ya existe: regenerarlo impediría descifrar
+# credentials.json de nodos en el PVC. No se imprime ni se copia en claro.
+existing_settings=$(
+  ssh "$KUBECTL_HOST" "kubectl -n $NS get secret $SECRET -o jsonpath='{.data.settings\\.js}' 2>/dev/null || true" \
+    | base64 -d 2>/dev/null || true
+)
+CREDENTIAL_SECRET=$(
+  printf '%s' "$existing_settings" \
+    | sed -n "s/^[[:space:]]*credentialSecret:[[:space:]]*['\"]\\([^'\"]*\\)['\"][[:space:]]*,*[[:space:]]*$/\1/p" \
+    | head -n 1
+)
+
+if [[ -z "$CREDENTIAL_SECRET" ]]; then
+  echo "No hay credentialSecret previo; generando uno nuevo sin imprimirlo..."
+  CREDENTIAL_SECRET=$(head -c 32 /dev/urandom | base64 -w0 | tr -d '=/+' | head -c 32)
+fi
 
 echo "Construyendo Secret '$SECRET' en namespace '$NS' y aplicándolo por stdin..."
 sed -e "s|__ADMIN_HASH__|$ADMIN_HASH|g" \
+    -e "s|__OPENCODE_ADMIN_HASH__|$OPENCODE_ADMIN_HASH|g" \
     -e "s|__CREDENTIAL_SECRET__|$CREDENTIAL_SECRET|g" \
     "$NODERED/settings.js.tpl" | {
   printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  namespace: %s\ntype: Opaque\ndata:\n' "$SECRET" "$NS"

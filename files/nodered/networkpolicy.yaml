@@ -27,6 +27,18 @@ spec:
       ports:
         - protocol: TCP
           port: 1880
+    # Admin API de Node-RED para la skill nodered-admin. Sólo este pod, no todo
+    # el namespace ni la IP del Service; kube-proxy hace DNAT antes de Calico.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: opencode
+          podSelector:
+            matchLabels:
+              app: opencode
+      ports:
+        - protocol: TCP
+          port: 1880
   egress:
     - to:
         - namespaceSelector:

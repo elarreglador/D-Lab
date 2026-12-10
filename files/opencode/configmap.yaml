@@ -89,7 +89,19 @@ data:
     - No intente hablar con el API Server (`10.96.0.1:443`), con los hosts
       (`192.168.1.0/24`), con WireGuard (`10.8.0.1:9622`), con LXC ni con
       ningún otro pod/Service del cluster. Su NetworkPolicy lo bloquea salvo
-      una única excepción: el API de aprovisionamiento `10.108.0.50:8080`.
+      el API de aprovisionamiento `10.108.0.50:8080` y, para la skill
+      `nodered-admin`, Node-RED `nodered.pods.svc:1880`.
+    - Herramientas típicas persistentes en `/home/opencode/.local/tools` (PVC):
+      `node/npm`, `python3/pip`, `jq/yq`, `curl/wget`, `nc/ncat`, `socat`,
+      `git`, `bash`, `zsh`, `fish`, `make`, `gcc/g++`, `cmake`, `ninja`, `meson`,
+      `rust/cargo`, `go`, `sqlite`, `openssl`, `rsync`, `ripgrep`, `fd`, `vim`,
+      `nano`, `tar`, `zip`, `gdb`, `strace`, `htop`; no K8s/LXC/Docker/secretos.
+    - `nodered-admin` usa `http://nodered.pods.svc:1880` con usuario `opencode`
+      (`flows.read` + `flows.write`), **no Kubernetes**, no `kubectl`, no otros
+      puertos/pods. `NODERED_ADMIN_PASSWORD` viene del Secret `nodered-agent-auth`;
+      no se lee, se imprime, se copia ni se guarda. No se usan `POST /nodes`,
+      `PUT /nodes`, `DELETE /nodes`, `POST /flows/state` ni secretos. Auth sólo
+      `POST /auth/token` + `POST /auth/revoke`.
     - No lea ni escriba `~/.kube/`, kubeconfig, Secrets de Kubernetes ni
       `info_sensible/`. Nunca imprima `PROVISION_API_TOKEN`.
     - No use `kubectl`, `ssh`, `lxc`, `sudo`, `systemctl`, `docker` ni `mount`.

@@ -61,6 +61,54 @@ spec:
           volumeMounts:
             - name: gitroot
               mountPath: /opt/gitroot
+        # Herramientas típicas de programación persistentes en PVC, no en root FS.
+        # Alpine `apk --root` instala en opencode-data; sobreviven a reinicios.
+        # No instala Kubernetes, LXC, Docker ni secretos; PATH incluye tools.
+        - name: install-programming-tools
+          image: alpine:3.22
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              TOOLS_DIR=/home/opencode/.local/tools
+              mkdir -p "$TOOLS_DIR"
+              # Paquetes Alpine verificados por nombre; no versionar secretos.
+              PACKAGES="nodejs npm python3 py3-pip python3-dev py3-setuptools py3-wheel jq curl wget nmap-ncat socat ca-certificates git openssh-client bash coreutils findutils diffutils grep sed make gcc g++ musl-dev go rust cargo sqlite openssl"
+              # Una tras otra, sin post-install `chroot`, y verificando la anterior.
+              INITDB=""
+              if [ ! -f "$TOOLS_DIR/.apk-initialized" ]; then INITDB=--initdb; fi
+              for pkg in $PACKAGES; do
+                echo ">>> installing $pkg"
+                apk add --root "$TOOLS_DIR" $INITDB --no-cache --no-scripts --repositories-file=/etc/apk/repositories --keys-dir=/etc/apk/keys "$pkg"
+                apk info --root "$TOOLS_DIR" -e "$pkg"
+                INITDB=""
+                echo ">>> verified $pkg"
+              done
+              touch "$TOOLS_DIR/.apk-initialized"
+              mkdir -p "$TOOLS_DIR/bin"
+              ln -sf "$TOOLS_DIR/usr/bin/node" "$TOOLS_DIR/bin/node"
+              ln -sf "$TOOLS_DIR/usr/bin/python3" "$TOOLS_DIR/bin/python"
+              ln -sf "$TOOLS_DIR/usr/bin/ncat" "$TOOLS_DIR/bin/nc"
+              ln -sf "$TOOLS_DIR/usr/bin/ncat" "$TOOLS_DIR/bin/ncat"
+              command -v "$TOOLS_DIR/bin/node" && command -v "$TOOLS_DIR/usr/bin/python3" && command -v "$TOOLS_DIR/usr/bin/jq" && command -v "$TOOLS_DIR/usr/bin/curl"
+              command -v "$TOOLS_DIR/bin/nc" && command -v "$TOOLS_DIR/usr/bin/socat" && command -v "$TOOLS_DIR/usr/bin/git" && command -v "$TOOLS_DIR/usr/bin/make"
+              command -v "$TOOLS_DIR/usr/bin/gcc" && command -v "$TOOLS_DIR/usr/bin/go" && command -v "$TOOLS_DIR/usr/bin/cargo"
+              "$TOOLS_DIR/bin/node" --version && "$TOOLS_DIR/usr/bin/python3" --version && "$TOOLS_DIR/usr/bin/jq" --version && "$TOOLS_DIR/usr/bin/curl" --version | head -1
+              "$TOOLS_DIR/bin/nc" -h 2>&1 | head -1 || true
+          volumeMounts:
+            - name: data
+              mountPath: /home/opencode
       containers:
         - name: opencode
           image: ghcr.io/anomalyco/opencode:2.4.2
@@ -75,10 +123,19 @@ spec:
           env:
             - name: HOME
               value: /home/opencode
-            # git vive en el emptyDir del initContainer; se antepone su wrapper
-            # al PATH por delante de los binarios de la imagen base.
+            # Herramientas persistentes en PVC + git wrapper; nada depende de root FS.
             - name: PATH
-              value: /opt/gitroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              value: /home/opencode/.local/tools/bin:/home/opencode/.local/tools/usr/bin:/home/opencode/.local/tools/sbin:/home/opencode/.local/tools/usr/sbin:/opt/gitroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            - name: LD_LIBRARY_PATH
+              value: /home/opencode/.local/tools/usr/lib:/home/opencode/.local/tools/lib
+            - name: PKG_CONFIG_PATH
+              value: /home/opencode/.local/tools/usr/lib/pkgconfig:/home/opencode/.local/tools/usr/share/pkgconfig
+            - name: NPM_CONFIG_PREFIX
+              value: /home/opencode/.local
+            - name: npm_config_cache
+              value: /home/opencode/.npm
+            - name: PIP_CACHE_DIR
+              value: /home/opencode/.cache/pip
             - name: OPENCODE_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -91,6 +148,17 @@ spec:
                 secretKeyRef:
                   name: provisioner-auth
                   key: PROVISION_API_TOKEN
+            # Admin API de Node-RED para la skill nodered-admin. No se concede
+            # acceso Kubernetes; la contraseña solo vive en Secret y no se imprime.
+            - name: NODERED_ADMIN_URL
+              value: http://nodered.pods.svc:1880
+            - name: NODERED_ADMIN_USERNAME
+              value: opencode
+            - name: NODERED_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nodered-agent-auth
+                  key: NODERED_ADMIN_PASSWORD
           ports:
             - name: http
               containerPort: 4096
@@ -130,6 +198,15 @@ spec:
             - name: instructions
               mountPath: /etc/opencode-instructions/PROJECTS.md
               subPath: PROJECTS.md
+              readOnly: true
+            # Skill nodered-admin, montada read-only. Sin secretos en ConfigMap.
+            - name: nodered-admin-skill
+              mountPath: /home/opencode/.config/opencode/skills/nodered-admin/SKILL.md
+              subPath: SKILL.md
+              readOnly: true
+            - name: nodered-admin-skill
+              mountPath: /home/opencode/.config/opencode/skills/nodered-admin/scripts/nodered-admin.mjs
+              subPath: nodered-admin.mjs
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -191,6 +268,9 @@ spec:
         - name: instructions
           configMap:
             name: opencode-config
+        - name: nodered-admin-skill
+          configMap:
+            name: nodered-admin-skill
         - name: gitroot
           emptyDir: {}
         - name: tmp

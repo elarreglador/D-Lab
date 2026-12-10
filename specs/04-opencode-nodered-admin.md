@@ -1,6 +1,6 @@
 # SPEC 04 — OpenCode administra Node-RED con `nodered-admin`
 
-> **Estado:** Aprobado — **spec documental; no implementada ni aplicada al cluster**
+> **Estado:** Implementado en repo y aplicado al cluster; smoke test `POST /auth/token` + `GET /flows` + `POST /auth/revoke` sin imprimir secretos; no se han modificado flujos reales. No hay `git push`.
 > **Fecha:** 2026-12-04
 > **Depende de:** Node-RED `nodered/node-red:5.0.4`, namespaces `pods` y `opencode`, Service `nodered.pods.svc:1880`, Calico policy-only, OpenCode `ghcr.io/anomalyco/opencode:2.4.2`
 > **Objetivo:** Crear la skill OpenCode `nodered-admin` para listar, leer, crear, modificar y borrar **flujos** en Node-RED mediante la Admin HTTP API nativa, con mínimo privilegio, sin acceso Kubernetes, sin `kubectl`, sin leer secretos y sin nueva superficie pública.
@@ -79,7 +79,7 @@
 22. **No `POST /flows/state`, `POST /nodes`, `PUT /nodes`, `DELETE /nodes`.**
 23. **No `full`/`reload` por defecto.**
 24. **No rollback automático.**
-25. **No implementación pedida aquí:** esta spec solo deja constancia; no se crean Secrets, skills, manifests, commits extra ni cambios cluster en este paso.
+25. **Implementación posterior:** la spec se escribe primero; al implementar se crean Secrets por stdin (no repo), skill read-only, manifests, `nodered-agent-auth`, `nodered-admin-skill`, usuario `opencode`, NetworkPolicies y rollout; no se imprimen secretos ni se `git push`.
 
 ---
 

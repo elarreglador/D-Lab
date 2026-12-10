@@ -23,7 +23,19 @@ spec:
         - protocol: TCP
           port: 4096
   egress:
-    # Única excepción al aislamiento: el API de aprovisionamiento. kube-proxy
+    # Admin API de Node-RED para la skill nodered-admin. Seleccionar el pod
+    # destino, no la IP del Service; no abre Kubernetes ni el resto de `pods`.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: pods
+          podSelector:
+            matchLabels:
+              app: nodered
+      ports:
+        - protocol: TCP
+          port: 1880
+    # Excepción al aislamiento: el API de aprovisionamiento. kube-proxy
     # hace DNAT antes de la política, así que hay que seleccionar el POD destino
     # (namespace+etiqueta), no la IP del Service. El resto de 10.96.0.0/12 y de
     # 10.244.0.0/16 sigue bloqueado.
