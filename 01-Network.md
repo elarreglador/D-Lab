@@ -393,7 +393,7 @@ GQRX (RTL-SDR TCP, Input rate 960000) → sdr.elarreglador.eu:1234
   → pod rtl-sdr (privilegiado, /dev/bus/usb) → dongle USB
 ```
 
-**1. Passthrough del dongle al contenedor k8s-worker-1** (device `usb` de LXD; aplica en caliente sin reiniciar el contenedor):
+**1. Passthrough del dongle al contenedor k8s-worker-1** (device `usb` de LXD; añadir el device aplica en caliente sin reiniciar el contenedor):
 
 ```bash
 # En D1 (los drivers DVB se desenganchan solos: librtlsdr usa libusb con DETACH_KERNEL_DRIVER)
@@ -401,6 +401,8 @@ lxc config device add k8s-worker-1 rtlsdr usb vendorid=0bda productid=2838
 # Verificar dentro del contenedor: debe aparecer /dev/bus/usb/<bus>/<dev>
 lxc exec k8s-worker-1 -- ls -l /dev/bus/usb/
 ```
+
+> **Si el dongle se re-enumera** (replug, reinicio de D1, reset USB), cambia el número de dispositivo USB y LXD **no** refresca el nodo `/dev/bus/usb/...` del contenedor: el pod falla con `usb_open error -4` (`LIBUSB_ERROR_NO_DEVICE`). Se corrige repitiendo `lxc config device remove` + `add` (ver `incidentes/20261210_sdr-usb-reenumeracion.md`).
 
 **2. Proxy LXC hacia el NodePort** (escucha en la IP WireGuard de D1, igual que `proxy6443`):
 

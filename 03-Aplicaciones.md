@@ -349,7 +349,7 @@ Prueba de vídeo (`verificado 2026-10-05`): `amule-inbox-router-manual-1` → `C
   | Clientes simultáneos | 1 |
 
   Device string alternativo en GQRX: `rtl_tcp=sdr.elarreglador.eu:1234`.
-- **Notas operativas**: si el dongle se desenchufa, rtl_tcp muere y el pod se reinicia (se recupera al reenchufar). El pod no tiene PDB: al drenar o apagar k8s-worker-1 queda `Pending` hasta que el nodo vuelva.
+- **Notas operativas**: si el dongle se desenchufa, rtl_tcp muere y el pod se reinicia (se recupera al reenchufar). Si se **re-enumera** (cambia el número de dispositivo USB), LXD no actualiza el nodo en k8s-worker-1 y el pod queda en `CrashLoopBackOff` con `usb_open error -4`: recrear el device `usb` (`lxc config device remove/add`) y reiniciar el pod (ver `incidentes/20261210_sdr-usb-reenumeracion.md`). El pod no tiene PDB: al drenar o apagar k8s-worker-1 queda `Pending` hasta que el nodo vuelva.
 
 ## MariaDB
 
