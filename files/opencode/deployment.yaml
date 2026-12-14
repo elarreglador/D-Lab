@@ -208,6 +208,11 @@ spec:
               mountPath: /home/opencode/.config/opencode/skills/nodered-admin/scripts/nodered-admin.mjs
               subPath: nodered-admin.mjs
               readOnly: true
+            # Skill cluster-requests: protocolo de peticiones al agente local.
+            - name: cluster-requests-skill
+              mountPath: /home/opencode/.config/opencode/skills/cluster-requests/SKILL.md
+              subPath: SKILL.md
+              readOnly: true
             - name: tmp
               mountPath: /tmp
           readinessProbe:
@@ -271,6 +276,9 @@ spec:
         - name: nodered-admin-skill
           configMap:
             name: nodered-admin-skill
+        - name: cluster-requests-skill
+          configMap:
+            name: cluster-requests-skill
         - name: gitroot
           emptyDir: {}
         - name: tmp
