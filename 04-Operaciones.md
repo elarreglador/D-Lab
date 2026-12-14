@@ -30,7 +30,7 @@
 | k8s-master-2 | D2 | control-plane | etcd, apiserver, scheduler, controller-manager, cron backups |
 | k8s-worker-2 | D2 | worker | kubelet, **GlusterFS + NFS-Ganesha (BACKUP) + Keepalived** |
 
-- SSH hosts: D1 `192.168.1.11`, D2 `192.168.1.12`, puerto 9622 (alias `D1`/`D2` en `~/.ssh/config`).
+- SSH hosts: D1 `192.168.1.11`, D2 `192.168.1.12`, puerto 9622 (alias `D1`/`D2` en `~/.ssh/config`); DV0 (`server`/`DV0`) en el puerto 22.
 - kubectl vía `KUBECTL_HOST` (alias `server`; p. ej. DV0 con kubeconfig a `https://10.8.0.11:6443`).
 - Servicios públicos servidos por el cluster: `elarreglador.eu` (landing, público), `grafana.elarreglador.eu`, `nodered.elarreglador.eu`, `adguard.elarreglador.eu` (con login propio) y **OpenCode** en `opencode.elarreglador.eu` (contraseña propia del servidor + emparejamiento; sin relación con la clave web compartida). Multimedia/Jellyfin/qBittorrent/aMule también tienen WebUI pública con login; MariaDB y el bot de Telegram son internos.
 
@@ -268,6 +268,33 @@ Tras este paso, **el portátil del señor (y el agente que corre en él) deja de
 | Ruteo WireGuard roto tras boot | Baja (split-tunnel) | El arranque automático espera `wg-quick@wg0` activo en D1/D2 antes de levantar los contenedores. Si hay bucles de ruteo, seguir [01-Network.md](./01-Network.md#wireguard-estabilidad-y-split-tunnel). |
 | **DNS LAN caído tras el cutover de AdGuard** | Media (depende del cluster) | Alerta `AdguardDown` → Telegram; si es cluster caído, `D-lab_start.sh`; si es solo DNS, runbook de la especificación 01 (Vía A hotspot o Vía B nmcli 8.8.8.8). **Probar la Vía A antes de tocar el router.** |
 | Corte de luz durante el proceso | Baja (SAI) | El SAI cubre micro-cortes. Apagar siempre con `poweroff`, nunca con el botón. |
+
+---
+
+## Hardening de DV0 (acceso remoto)
+
+> **Regla prioritaria**: DV0 es un equipo remoto (VM IONOS). Cualquier cambio de SSH, firewall o red debe garantizar que **no se pierde el acceso SSH**. La consola remota de IONOS es el plan B.
+
+**Estado `(verificado 2026-12-14)`**:
+- SSH solo con clave: `/etc/ssh/sshd_config.d/00-hardening.conf` (`PasswordAuthentication no`, `PermitRootLogin prohibit-password`, `KbdInteractiveAuthentication no`, `X11Forwarding no`, `MaxAuthTries 3`, `LoginGraceTime 20`, `AllowUsers elarreglador`). El prefijo `00-` es obligatorio: `sshd` usa el **primer** valor leído y `50-cloud-init.conf` fija `PasswordAuthentication yes`.
+- `ufw` activo: 22/tcp, 51820/udp, 80+443/tcp, 1234/tcp, 6881 tcp+udp, 4662/tcp, 4672+4665/udp y 9100/tcp solo desde `10.8.0.0/24`. `DEFAULT_FORWARD_POLICY="ACCEPT"` para no romper el forwarding de la VPN.
+- `fail2ban` con jail `sshd` (`maxretry 3`, baneo incremental desde 1 h).
+- Journald limitado a 200 MB; `ModemManager`, `multipathd`, `udisks2` y `fwupd` enmascarados.
+- Copia de la configuración previa: `~/hardening-backup-20261214` en DV0.
+
+**Procedimiento anti-bloqueo** para cualquier cambio futuro de SSH:
+
+1. Tener la consola remota de IONOS a mano y una sesión SSH abierta.
+2. Validar sintaxis: `sudo sshd -t` (y `sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|allowusers) '` para ver la efectiva).
+3. Escribir el cambio en `sshd_config.d/` sin tocar el resto.
+4. Aplicar con `sudo systemctl reload ssh.service` (SIGHUP: no corta sesiones abiertas).
+5. **Probar una conexión nueva** (`ssh -o PreferredAuthentications=publickey server true`) antes de cerrar la de guardia; si falla, revertir el fichero desde esa sesión.
+6. No cerrar la sesión de guardia hasta verificar también la cara pública (`curl -s -o /dev/null -w '%{http_code}' https://elarreglador.eu` → `200`) y el ProxyJump (`ssh D1 true`).
+
+**Verificación rápida**:
+- `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password -o BatchMode=yes server true` → `Permission denied (publickey)`.
+- `ssh server "sudo ufw status"` → `Status: active`.
+- `ssh server "sudo fail2ban-client status sshd"` → jail activa.
 
 ---
 

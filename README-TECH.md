@@ -144,6 +144,8 @@ Máquina virtual en IONOS para acceso externo al cluster:
 | **Herramientas** | kubectl v1.32, lxd client |
 | **Rol** | Jumpbox / VPN Server / Gestión remota |
 
+**Hardening `(verificado 2026-12-14)`**: SSH solo con clave (`00-hardening.conf`: sin contraseña, root `prohibit-password`, `AllowUsers elarreglador`), `ufw` activo con forwarding preservado, `fail2ban`, servicios innecesarios enmascarados y journald limitado a 200 MB; kernel `7.0.0-48`. **Regla prioritaria**: DV0 es remoto, nunca perder el acceso SSH (procedimiento anti-bloqueo en [04-Operaciones.md](./04-Operaciones.md#hardening-de-dv0-acceso-remoto)).
+
 ---
 
 ## Tecnologías
