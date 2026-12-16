@@ -16,18 +16,18 @@ Este pod no tiene `kubectl` ni credenciales del clúster. Cuando un proyecto nec
   answers/                # respuestas del agente local, REQ-<id>.md
 ```
 
-Antes de pedir algo, lee `ALLOWED-NAMESPACES`. Hoy solo contiene `voz` y `pan-y-ajos`. Una petición sobre cualquier otro namespace se rechaza.
+Antes de pedir algo, lee `ALLOWED-NAMESPACES`. Hoy contiene solo `cara` (la voz `voz-api` se migró allí el 2026-12-15). Una petición sobre cualquier otro namespace se rechaza.
 
 ## Formato de una petición
 
 Fichero `pending/REQ-<AAAAMMDD>-<NNN>.yaml`:
 
 ```yaml
-id: REQ-20261213-001
-namespace: voz
+id: REQ-20261215-002
+namespace: cara
 action: apply            # apply | delete | inspect | status
-manifests: /home/opencode/proyectos/voz/deploy/overlays/dlab
-summary: Despliega la API de voz y su Service
+manifests: /home/opencode/proyectos/cara/deploy/overlays/cara
+summary: Despliega la Cara y su voz (voz-api) en el namespace cara
 reason: El bot necesita generar audio desde dentro del clúster.
 risk: low
 verification: rollout status del Deployment y consulta al endpoint de salud

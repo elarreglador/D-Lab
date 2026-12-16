@@ -62,6 +62,15 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # Canal con el agente local (G9, 192.168.1.102:4097): el pod puede
+    # escribirle y leer su respuesta por la API de OpenCode. Solo esa IP y
+    # ese puerto; el resto de la LAN y WireGuard siguen bloqueados.
+    - to:
+        - ipBlock:
+            cidr: 192.168.1.102/32
+      ports:
+        - protocol: TCP
+          port: 4097
     # Internet para el proveedor de modelos y el navegador MCP. Se excluyen
     # el CIDR de Services (API), el de pods, la LAN y WireGuard: el agente no
     # puede alcanzar Kubernetes ni los hosts aunque lo intente.
