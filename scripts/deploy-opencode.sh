@@ -2,9 +2,12 @@
 # Despliegue idempotente de OpenCode remoto: sandbox de proyectos nuevos que
 # corre en el cluster y se expone en https://opencode.elarreglador.eu.
 #
-# El pod NO tiene ServiceAccount, NO alcanza el API de Kubernetes, ni la LAN,
-# ni WireGuard. Excepciones: provisioner `10.108.0.50:8080`, Node-RED
-# `nodered.pods.svc:1880` (`flows.read`+`flows.write`, no K8s), DNS e Internet.
+# El pod usa la ServiceAccount `opencode-agent` con kubectl: escritura solo
+# en los namespaces `cara`, `provisioner` y `projects` (RoleBinding a admin) y
+# lectura global sin Secrets (ClusterRole view). Sigue sin alcanzar los hosts,
+# la LAN ni WireGuard. Excepciones de red: API Server, provisioner
+# `10.108.0.50:8080`, Node-RED `nodered.pods.svc:1880` (`flows.read`+
+# `flows.write`, no K8s), DNS e Internet.
 #
 # Ejecutar desde la raíz del repo.
 #
@@ -32,7 +35,7 @@ KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="opencode"
 ENV_FILE="${OPENCODE_ENV_FILE:-$BASE/info_sensible/opencode.env}"
 NODERED_AGENT_ENV_FILE="${NODERED_AGENT_ENV_FILE:-$BASE/info_sensible/nodered-agent.env}"
-MANIFESTS="pvc.yaml configmap.yaml deployment.yaml service.yaml certificate.yaml ingress.yaml networkpolicy.yaml"
+MANIFESTS="pvc.yaml configmap.yaml rbac.yaml deployment.yaml service.yaml certificate.yaml ingress.yaml networkpolicy.yaml"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "ERROR: no existe $ENV_FILE (gitignored). Debe contener OPENCODE_PASSWORD." >&2
@@ -134,4 +137,6 @@ echo "Listo. Abrir https://opencode.elarreglador.eu y entrar con la contraseña 
 echo "Node-RED nodered-admin: skill montada; Secret nodered-agent-auth; no se imprime NODERED_ADMIN_PASSWORD."
 echo "PRERREQUISITO: el registro DNS de opencode.elarreglador.eu debe apuntar al ingress."
 echo "PRERREQUISITO Node-RED: usuario opencode flows.read+flows.write; NetworkPolicy opencode↔nodered:1880."
+echo "kubectl en el pod: SA opencode-agent; escritura en cara/provisioner/projects. Verificar:"
+echo "  ssh $KUBECTL_HOST \"kubectl -n opencode exec deploy/opencode -c opencode -- kubectl auth can-i --list -n projects\""
 echo "Tras el primer acceso, conectar OpenCode Console desde la web UI (/connect)."

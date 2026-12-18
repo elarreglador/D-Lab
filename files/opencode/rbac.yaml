@@ -1,0 +1,75 @@
+# Identidad del pod OpenCode para usar kubectl desde dentro.
+#
+# Modelo de mínimo privilegio por lista blanca (RBAC no tiene lista negra):
+#   - Escritura: SOLO los namespaces con RoleBinding a `admin` (cara,
+#     provisioner, projects). Todo lo demás queda denegado por defecto.
+#   - Lectura global sin Secrets: ClusterRole `view` (excluye Secrets,
+#     pods/exec y RBAC) para poder diagnosticar cualquier namespace.
+#   - `opencode` (su propio namespace) NO recibe escritura: así el agente no
+#     puede parchear su ConfigMap/Deployment y rebajarse sus reglas.
+#
+# `admin` incluye dentro del namespace: lectura de Secrets, pods/exec,
+# creación de Roles/RoleBindings y borrado de PVCs. Las instrucciones del
+# agente (AGENTS.md/PROJECTS.md) piden confirmación explícita para borrados
+# destructivos, pero eso no es una barrera técnica: el límite real es el
+# namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: opencode-agent
+  namespace: opencode
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opencode-agent-admin
+  namespace: cara
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: opencode-agent
+    namespace: opencode
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opencode-agent-admin
+  namespace: provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: opencode-agent
+    namespace: opencode
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: opencode-agent-admin
+  namespace: projects
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: opencode-agent
+    namespace: opencode
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: opencode-agent-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: opencode-agent
+    namespace: opencode

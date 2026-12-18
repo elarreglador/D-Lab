@@ -36,7 +36,6 @@ data:
         { "action": "read", "resource": "*.env.*", "effect": "deny" }
       ],
       "policies": [
-        { "action": "tool.use", "resource": "shell:kubectl *", "effect": "deny" },
         { "action": "tool.use", "resource": "shell:ssh *", "effect": "deny" },
         { "action": "tool.use", "resource": "shell:lxc *", "effect": "deny" },
         { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
@@ -63,10 +62,15 @@ data:
     ## Entorno de este pod
 
     - Trate al usuario como «Señor», en español, con tono sobrio y profesional.
-    - Este pod es un entorno aislado para crear proyectos nuevos. No tiene
-      ServiceAccount de Kubernetes, no alcanza los hosts ni la VPN y no dispone
-      de credenciales de LXC o SSH. No es un error de configuración: intente
-      evitarlo.
+    - Este pod es un entorno aislado para crear proyectos nuevos. Tiene
+      `kubectl` con la ServiceAccount `opencode-agent`: escritura solo en los
+      namespaces `cara`, `provisioner` y `projects`; el resto del cluster es
+      de solo lectura y no alcanza los hosts ni la VPN ni dispone de
+      credenciales de LXC o SSH.
+    - Despliegue con `kubectl` únicamente en esos tres namespaces y solo lo
+      relacionado con su tarea: no modifique recursos ajenos, no toque el
+      namespace `opencode` (su propia configuración) y no borre PVCs, Secrets
+      ni datos sin confirmación explícita del usuario.
     - `git` está disponible en el PATH (lo instala un initContainer desde
       `alpine/git`). Úselo para clonar, inspeccionar y preparar cambios en su
       workspace `/home/opencode`. `git push` está permitido, pero no lo ejecute
@@ -134,8 +138,8 @@ data:
     # D-Lab: infraestructura y aprovisionamiento de proyectos
 
     Este documento es privilegeado y no editable por el agente (montado desde un
-    ConfigMap de solo lectura). Describe el entorno y el único modo autorizado
-    de crear proyectos.
+    ConfigMap de solo lectura). Describe el entorno y los modos autorizados de
+    crear proyectos: el MCP `provisioner` y `kubectl` acotado por RBAC.
 
     ## Infraestructura (resumen con rangos)
 
@@ -157,25 +161,43 @@ data:
 
     ## Lo que NO debe hacer
 
-    - No intente hablar con el API Server (`10.96.0.1:443`), con los hosts
-      (`192.168.1.0/24`), con WireGuard (`10.8.0.1:9622`), con LXC ni con
-      ningún otro pod/Service del cluster. Su NetworkPolicy lo bloquea salvo
-      el API de aprovisionamiento `10.108.0.50:8080` y, para la skill
-      `nodered-admin`, Node-RED `nodered.pods.svc:1880`.
+    - `kubectl` sí puede hablar con el API Server; el resto de Services y
+      pods no. No intente alcanzar los hosts (`192.168.1.0/24`), WireGuard
+      (`10.8.0.1:9622`), LXC ni otros pods/Service del cluster: la
+      NetworkPolicy lo bloquea salvo el API, el API de aprovisionamiento
+      `10.108.0.50:8080` y, para la skill `nodered-admin`, Node-RED
+      `nodered.pods.svc:1880`.
     - Herramientas típicas persistentes en `/home/opencode/.local/tools` (PVC):
       `node/npm`, `python3/pip`, `jq/yq`, `curl/wget`, `nc/ncat`, `socat`,
       `git`, `bash`, `zsh`, `fish`, `make`, `gcc/g++`, `cmake`, `ninja`, `meson`,
       `rust/cargo`, `go`, `sqlite`, `openssl`, `rsync`, `ripgrep`, `fd`, `vim`,
-      `nano`, `tar`, `zip`, `gdb`, `strace`, `htop`; no K8s/LXC/Docker/secretos.
+      `nano`, `tar`, `zip`, `gdb`, `strace`, `htop`, `kubectl` (v1.36.2);
+      no LXC/Docker ni secretos.
     - `nodered-admin` usa `http://nodered.pods.svc:1880` con usuario `opencode`
       (`flows.read` + `flows.write`), **no Kubernetes**, no `kubectl`, no otros
       puertos/pods. `NODERED_ADMIN_PASSWORD` viene del Secret `nodered-agent-auth`;
       no se lee, se imprime, se copia ni se guarda. No se usan `POST /nodes`,
       `PUT /nodes`, `DELETE /nodes`, `POST /flows/state` ni secretos. Auth sólo
       `POST /auth/token` + `POST /auth/revoke`.
-    - No lea ni escriba `~/.kube/`, kubeconfig, Secrets de Kubernetes ni
+    - `kubectl` usa la ServiceAccount del pod automáticamente: no cree ni
+      copie kubeconfigs o tokens en `~/.kube/`, no los exfiltre y no lea
       `info_sensible/`. Nunca imprima `PROVISION_API_TOKEN`.
-    - No use `kubectl`, `ssh`, `lxc`, `sudo`, `systemctl`, `docker` ni `mount`.
+    - No use `ssh`, `lxc`, `sudo`, `systemctl`, `docker` ni `mount`.
+
+    ## kubectl (acceso directo, acotado)
+
+    - `kubectl` está en el PATH y ya usa la ServiceAccount `opencode-agent`
+      (token de corta vida montado en el pod); no hace falta kubeconfig:
+      `kubectl get nodes`, `kubectl -n projects get pods`.
+    - Escritura permitida SOLO en `cara`, `provisioner` y `projects`; en el
+      resto del cluster es solo lectura y sin Secrets. No puede crear ni
+      borrar namespaces.
+    - Valide siempre el YAML con `kubectl apply --dry-run=server` antes de
+      aplicarlo.
+    - No borre PVCs, Secrets ni recursos con datos, y no modifique recursos
+      que no haya creado usted: pida confirmación explícita.
+    - No toque el namespace `opencode` (su propia configuración) ni los
+      recursos de otros proyectos.
 
     ## Aprovisionamiento (servidor MCP `provisioner`)
 

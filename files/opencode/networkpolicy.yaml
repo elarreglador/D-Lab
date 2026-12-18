@@ -23,6 +23,24 @@ spec:
         - protocol: TCP
           port: 4096
   egress:
+    # API Server de Kubernetes para `kubectl` dentro del pod. Tras el DNAT de
+    # kube-proxy el destino es el apiserver (hostNetwork) de los masters:
+    # 192.168.1.21/.22:6443. Se incluye 10.96.0.1:443 por si la política se
+    # evalúa antes del DNAT; el resto de 10.96.0.0/12 sigue bloqueado.
+    - to:
+        - ipBlock:
+            cidr: 10.96.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 192.168.1.21/32
+        - ipBlock:
+            cidr: 192.168.1.22/32
+      ports:
+        - protocol: TCP
+          port: 6443
     # Admin API de Node-RED para la skill nodered-admin. Seleccionar el pod
     # destino, no la IP del Service; no abre Kubernetes ni el resto de `pods`.
     - to:
@@ -63,8 +81,9 @@ spec:
         - protocol: TCP
           port: 53
     # Internet para el proveedor de modelos y el navegador MCP. Se excluyen
-    # el CIDR de Services (API), el de pods, la LAN y WireGuard: el agente no
-    # puede alcanzar Kubernetes ni los hosts aunque lo intente.
+    # el CIDR de Services (salvo el API, permitido arriba), el de pods, la LAN
+    # y WireGuard: el agente no puede alcanzar otros Services ni los hosts
+    # aunque lo intente.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0

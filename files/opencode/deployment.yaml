@@ -17,7 +17,11 @@ spec:
       labels:
         app: opencode
     spec:
-      # Sin identidad en el cluster: el agente no puede hablar con el API.
+      # Identidad `opencode-agent` (rbac.yaml): escritura solo en los
+      # namespaces con RoleBinding y lectura global sin Secrets. El token va
+      # por volumen proyectado montado SOLO en el contenedor opencode; el
+      # sidecar de Chromium no lo recibe.
+      serviceAccountName: opencode-agent
       automountServiceAccountToken: false
       nodeSelector:
         eu.elarreglador/worker: "true"
@@ -63,7 +67,8 @@ spec:
               mountPath: /opt/gitroot
         # Herramientas típicas de programación persistentes en PVC, no en root FS.
         # Alpine `apk --root` instala en opencode-data; sobreviven a reinicios.
-        # No instala Kubernetes, LXC, Docker ni secretos; PATH incluye tools.
+        # kubectl se descarga del origen oficial para alinearlo con el cluster
+        # (v1.36.2). No instala LXC, Docker ni secretos; PATH incluye tools.
         - name: install-programming-tools
           image: alpine:3.22
           imagePullPolicy: IfNotPresent
@@ -106,6 +111,23 @@ spec:
               command -v "$TOOLS_DIR/usr/bin/gcc" && command -v "$TOOLS_DIR/usr/bin/go" && command -v "$TOOLS_DIR/usr/bin/cargo"
               "$TOOLS_DIR/bin/node" --version && "$TOOLS_DIR/usr/bin/python3" --version && "$TOOLS_DIR/usr/bin/jq" --version && "$TOOLS_DIR/usr/bin/curl" --version | head -1
               "$TOOLS_DIR/bin/nc" -h 2>&1 | head -1 || true
+              # kubectl oficial alineado con el cluster: Alpine empaqueta una
+              # versión antigua y kubectl solo soporta ±1 minor del API server.
+              # Verificado con el sha256 publicado por dl.k8s.io; es un binario
+              # estático de Go, así que corre en musl sin dependencias.
+              KUBECTL_VERSION=v1.36.2
+              case "$(uname -m)" in
+                x86_64) KUBECTL_ARCH=amd64 ;;
+                aarch64) KUBECTL_ARCH=arm64 ;;
+                *) echo "ERROR: arquitectura no soportada: $(uname -m)" >&2; exit 1 ;;
+              esac
+              KUBECTL_URL="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl"
+              echo ">>> installing kubectl ${KUBECTL_VERSION} (${KUBECTL_ARCH})"
+              wget -q -O "$TOOLS_DIR/bin/kubectl" "$KUBECTL_URL"
+              KUBECTL_SHA256="$(wget -q -O - "${KUBECTL_URL}.sha256")"
+              echo "$KUBECTL_SHA256  $TOOLS_DIR/bin/kubectl" | sha256sum -c -
+              chmod +x "$TOOLS_DIR/bin/kubectl"
+              "$TOOLS_DIR/bin/kubectl" version --client
           volumeMounts:
             - name: data
               mountPath: /home/opencode
@@ -208,6 +230,11 @@ spec:
               mountPath: /home/opencode/.config/opencode/skills/nodered-admin/scripts/nodered-admin.mjs
               subPath: nodered-admin.mjs
               readOnly: true
+            # Token de opencode-agent (1 h, renovado por kubelet), CA y
+            # namespace. Solo en este contenedor: playwright-mcp no lo recibe.
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             - name: tmp
               mountPath: /tmp
           readinessProbe:
@@ -273,6 +300,26 @@ spec:
             name: nodered-admin-skill
         - name: gitroot
           emptyDir: {}
+        # Equivalente manual del volumen `kube-api-access` que kubelet monta
+        # con automountServiceAccountToken: token proyectado de 1 h, CA del
+        # cluster y namespace. Manual para limitarlo al contenedor opencode.
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  expirationSeconds: 3600
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - fieldRef:
+                        fieldPath: metadata.namespace
+                      path: namespace
         - name: tmp
           emptyDir: {}
         - name: browser-cache
