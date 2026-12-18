@@ -41,6 +41,14 @@ spec:
       ports:
         - protocol: TCP
           port: 6443
+    # Servidor adb del teléfono USB, alojado en el LXC k8s-worker-2
+    # (192.168.1.32:5037). El pod solo habla adb por TCP; el USB lo ve el nodo.
+    - to:
+        - ipBlock:
+            cidr: 192.168.1.32/32
+      ports:
+        - protocol: TCP
+          port: 5037
     # Admin API de Node-RED para la skill nodered-admin. Seleccionar el pod
     # destino, no la IP del Service; no abre Kubernetes ni el resto de `pods`.
     - to:
