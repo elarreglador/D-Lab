@@ -370,6 +370,16 @@ Prueba de vídeo (`verificado 2026-10-05`): `amule-inbox-router-manual-1` → `C
 - **Token**: Secret `cara-api-token` (clave `CARA_API_TOKEN`) en el namespace `cara`. Una copia accesible solo desde el pod está en `/home/opencode/proyectos/cara/SENSIBLE/cara-api-token` (600) del PVC de OpenCode; nunca en el repo ni en el chat.
 - **Nota operativa**: `entrypoint.sh` instala las dependencias en un venv del PVC con intercambio atómico; debe lanzarse `python -m uvicorn` (el script de consola `uvicorn` conserva el shebang del venv temporal `venv.nuevo` y falla tras el intercambio).
 
+### Dictado (web de pruebas + API)
+
+- **Acceso público**: `https://dictado.elarreglador.eu` (web de pruebas; API documentada en `/docs` y `/openapi.json`). Enlace en la landing bajo la card «Cara».
+- **Workloads** (`verificado 2026-12-16`): namespace `cara`, Deployment/Service `dictado` `1/1 Running`: contenedor `api` (FastAPI + web, `python:3.12-slim-bookworm` por digest, non-root 10001, FS read-only, venv en el PVC `dictado-datos` 2Gi `nfs-storage-v4`). Ingress con TLS `dictado-tls` (`Ready`); NetworkPolicy: ingress solo desde `ingress-nginx` al 8000, egress DNS + `cara-api:8000`.
+- **API**: `POST /api/say` reenvía a `cara-api`; el token vive en el pod (Secret `cara-api-token`) y nunca llega al navegador. Admite tramos `[tag]texto[/tag]` (un `utterance` por tramo, máx. 8). Web pública con rate limit por IP: 10/min y 60/h; 500 caracteres.
+- **Venv offline**: el pod no tiene internet (la NetworkPolicy lo bloquea), así que el venv se prepara en el PVC con el Job `dictado-venv-fetch`; `entrypoint.sh` lo adopta comprobando que importa.
+- **Modelo pequeño retirado** (`2026-12-16`): se desplegó un sidecar llama.cpp con Qwen3-0.6B para repasar el texto y se retiró el mismo día tras revisión del Señor («la IA sobra»); el GGUF se borró del PVC y `/api/review` ya no existe.
+- **Limitación**: Kokoro no interpreta emociones; la emoción va en la expresión de la cara y en la voz solo se aproxima con voz/velocidad/puntuación.
+- **Proyecto**: en el workspace del pod de OpenCode, `/home/opencode/proyectos/cara/deploy/dictado/` (junto al resto de Cara).
+
 ## MariaDB
 
 - **Acceso**: solo interno al cluster. Sin URL pública ni Ingress: se gestiona por terminal vía `kubectl exec` / `kubectl run` desde el namespace `pods`.
