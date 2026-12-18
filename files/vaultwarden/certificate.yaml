@@ -1,0 +1,13 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vaultwarden-elarreglador-eu
+  namespace: vaultwarden
+spec:
+  commonName: vault.elarreglador.eu
+  dnsNames:
+    - vault.elarreglador.eu
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-http
+  secretName: vaultwarden-elarreglador-eu-tls

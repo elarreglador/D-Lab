@@ -313,6 +313,23 @@ Particiones:
 
 ---
 
+## Dispositivos adicionales del clúster
+
+### Teléfono Android dedicado
+
+| Dato | Valor |
+|---|---|
+| Modelo | Xiaomi Redmi 7A (`pine_eea`) |
+| Sistema | Android 10, MIUI 12 (SDK 29) |
+| IP | `192.168.1.15` (estática en el teléfono) |
+| Conexión | USB a D2 → LXC `k8s-worker-2`; servidor adb TCP `192.168.1.32:5037` |
+| Root | No (`uid=2000(shell)`) |
+| Uso | Pruebas Flutter/Android, SMS/notificaciones, automatización de UI y Termux |
+
+Detalle operativo en `specs/05-telefono-android.md`.
+
+---
+
 **Documento Generado**: Junio 2026 (Actualizado Julio 2026 — Ampliación RAM)  
 **Verificado en**: D-Lab D1 (Control-Plane Node) y D2 (Worker Node)  
 **Método de Verificación**: Comandos del sistema (lscpu, lspci, lshw, dmidecode, /proc/cpuinfo, lsblk, ethtool)

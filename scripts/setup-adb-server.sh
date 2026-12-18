@@ -45,6 +45,9 @@ ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 127.0.0.1 -j A
 ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 10.244.0.0/16 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 5037 -s 10.244.0.0/16 -j ACCEPT'
 ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 192.168.1.31 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 5037 -s 192.168.1.31 -j ACCEPT'
 ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 192.168.1.32 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 5037 -s 192.168.1.32 -j ACCEPT'
+# G9 (portátil del señor): LAN y WireGuard, para usar las herramientas android de la sesión local.
+ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 192.168.1.102 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 5037 -s 192.168.1.102 -j ACCEPT'
+ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -s 10.8.0.100 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp --dport 5037 -s 10.8.0.100 -j ACCEPT'
 ExecStartPre=/bin/sh -c 'iptables -C INPUT -p tcp --dport 5037 -j DROP 2>/dev/null || iptables -A INPUT -p tcp --dport 5037 -j DROP'
 Restart=on-failure
 RestartSec=3

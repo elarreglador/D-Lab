@@ -1,0 +1,101 @@
+# Debloat del teléfono Android del clúster (Redmi 7A, Android 10/MIUI 12).
+# Formato TSV: paquete <TAB> acción (remove|disable|keep) <TAB> categoría <TAB> motivo
+# Lo aplica scripts/phone-debloat.sh. `remove` usa:
+#   adb shell pm uninstall --user 0 <paquete>
+# `disable` se usa cuando MIUI no permite desinstalar (Failure [-1000]):
+#   adb shell pm disable-user --user 0 <paquete>
+# y se revierte con:
+#   adb shell cmd package install-existing <paquete>  (o pm enable)
+# No borra el APK del sistema: un reset de fábrica restaura todo.
+#
+# Criterio: agresivo, pero nunca telefonía, SMS, instaladores, permisos,
+# Play Store, teclado, launcher, WebView, seguridad ni energía.
+#
+com.miui.msa.global	remove	ads	MSA: publicidad y recomendaciones de Xiaomi
+com.miui.analytics	remove	ads	Telemetría de Xiaomi
+com.miui.hybrid	remove	ads	SDK de publicidad de Xiaomi
+com.miui.hybrid.accessory	remove	ads	Complemento de publicidad
+com.xiaomi.mipicks	remove	ads	GetApps (tienda de apps de Xiaomi)
+com.xiaomi.discover	remove	ads	Feed de contenidos y recomendaciones
+com.miui.miservice	remove	ads	Servicio de soporte y feedback
+com.miui.bugreport	remove	ads	Envío de informes de error
+com.miui.cleanmaster	remove	ads	Limpiador con promociones
+com.miui.yellowpage	remove	ads	Identificador de llamadas y spam
+com.miui.android.fashiongallery	disable	ads	Carrusel de fondos con anuncios (no se puede desinstalar: Failure [-1000])
+com.xiaomi.joyose	remove	ads	Servicio de rendimiento/juego con telemetría
+com.miui.phrase	remove	ads	Frases y contenido promocional
+com.miui.touchassistant	remove	ads	Quick ball (acceso rápido flotante)
+com.miui.weather2	remove	media	Clima y widget
+com.miui.compass	remove	media	Brújula
+com.miui.notes	remove	media	Notas de Xiaomi
+com.miui.videoplayer	remove	media	Reproductor de vídeo de Xiaomi
+com.miui.player	remove	media	Reproductor de música de Xiaomi
+com.miui.fm	remove	media	Radio FM
+com.miui.fmservice	remove	media	Servicio de radio FM
+com.milink.service	remove	media	Proyección/casting de Xiaomi
+com.xiaomi.mi_connect_service	remove	media	Conexión con dispositivos Xiaomi
+com.xiaomi.miplay_client	remove	media	Cliente de reproducción en red
+com.qualcomm.wfd.service	remove	media	Wi-Fi Display (Miracast)
+com.xiaomi.midrop	remove	media	ShareMe (transferencia de archivos)
+com.android.browser	remove	media	Navegador AOSP duplicado
+com.google.android.music	remove	media	Google Music
+com.google.android.videos	remove	media	Google Videos
+com.google.android.apps.tachyon	remove	media	Google Duo
+com.google.android.youtube	remove	media	YouTube
+com.google.android.apps.wellbeing	remove	media	Bienestar digital
+com.google.android.projection.gearhead	remove	media	Android Auto
+com.facebook.katana	remove	third-party	Facebook
+com.facebook.appmanager	remove	third-party	Gestor de apps de Facebook
+com.facebook.services	remove	third-party	Servicios de Facebook
+com.facebook.system	remove	third-party	Componente de sistema de Facebook
+com.instagram.android	remove	third-party	Instagram
+com.zhiliaoapp.musically	remove	third-party	TikTok
+com.einnovation.temu	remove	third-party	Temu
+com.glovo	remove	third-party	Glovo
+com.vitastudio.mahjong	remove	third-party	Juego preinstalado
+com.block.juggle	remove	third-party	Juego preinstalado
+cn.wps.xiaomi.abroad.lite	remove	third-party	WPS Office
+com.google.android.apps.maps	remove	google-optional	Google Maps
+com.google.android.apps.photos	remove	google-optional	Google Photos
+com.google.android.apps.docs	remove	google-optional	Google Docs
+com.google.android.googlequicksearchbox	remove	google-optional	App de Google/Asistente
+com.google.android.feedback	remove	google-optional	Feedback de Google
+com.google.android.printservice.recommendation	remove	google-optional	Recomendación de impresoras
+com.google.android.apps.restore	remove	google-optional	Restauración desde otro teléfono
+com.google.android.gms.location.history	remove	google-optional	Historial de ubicación
+com.xiaomi.payment	remove	xiaomi-cloud	Pagos de Xiaomi
+com.mipay.wallet.in	remove	xiaomi-cloud	Cartera Mi Pay
+com.miui.cloudservice	remove	xiaomi-cloud	Servicio de nube de Xiaomi
+com.miui.cloudservice.sysbase	remove	xiaomi-cloud	Base del servicio de nube
+com.miui.cloudbackup	remove	xiaomi-cloud	Copia de seguridad en nube
+com.miui.micloudsync	remove	xiaomi-cloud	Sincronización con Mi Cloud
+com.miui.backup	remove	xiaomi-cloud	Backup local de MIUI
+com.xiaomi.xmsf	remove	xiaomi-cloud	Push de Xiaomi (FCM de Google sigue)
+com.xiaomi.xmsfkeeper	remove	xiaomi-cloud	Mantenedor del push de Xiaomi
+com.xiaomi.finddevice	remove	xiaomi-cloud	Buscar dispositivo de Xiaomi (queda el de Google)
+com.xiaomi.scanner	remove	xiaomi-cloud	Escáner de Xiaomi
+com.aura.oobe.vodafone	remove	carrier	Asistente de configuración de Vodafone
+de.telekom.tsc	remove	carrier	Servicio de Telekom (restaurar si la SIM lo necesita)
+#
+# Excepciones documentadas: no se tocan.
+#
+com.miui.securitycenter	keep	core	«Instalar via USB» y permisos
+com.miui.securitycore	keep	core	Núcleo de seguridad de MIUI
+com.lbe.security.miui	keep	core	Gestión de permisos de MIUI
+com.miui.securityadd	keep	core	Complemento de seguridad
+com.miui.guardprovider	keep	core	Proveedor antivirus/permisos
+com.android.vending	keep	core	Play Store
+com.google.android.gms	keep	core	Servicios de Google
+com.google.android.gsf	keep	core	Servicios de Google (marco)
+com.google.android.packageinstaller	keep	core	Instalador de paquetes
+com.miui.global.packageinstaller	keep	core	Instalador de paquetes MIUI
+com.google.android.permissioncontroller	keep	core	Control de permisos
+com.google.android.webview	keep	core	WebView
+com.miui.home	keep	core	Launcher
+com.google.android.inputmethod.latin	keep	core	Teclado Gboard
+com.android.mms	keep	core	App de SMS de MIUI
+com.google.android.apps.messaging	keep	core	Mensajes de Google
+com.miui.powerkeeper	keep	core	Gestión de energía
+com.miui.notification	keep	core	Notificaciones de MIUI
+com.xiaomi.account	keep	core	Cuenta Mi (algunas funciones de MIUI la piden)
+com.miui.gallery	keep	core	Galería (la cámara puede integrarse)

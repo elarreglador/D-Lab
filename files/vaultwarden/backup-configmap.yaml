@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vaultwarden-backup
+  namespace: vaultwarden
+data:
+  backup.sh: |
+    #!/bin/sh
+    # Copia consistente de Vaultwarden. Lo ejecuta el CronJob vaultwarden-backup.
+    # /data es el PVC de la bóveda (solo lectura); /backup es otro PVC.
+    set -eu
+    TS="$(date +%Y%m%d-%H%M%S)"
+    DEST="/backup/$TS"
+    mkdir -p "$DEST"
+
+    # SQLite: usar la API de backup, no copiar el fichero en caliente.
+    python3 - "$DEST" <<'PY'
+    import os, sqlite3, sys
+    dest = sys.argv[1]
+    src = sqlite3.connect("/data/db.sqlite3")
+    out = sqlite3.connect(os.path.join(dest, "db.sqlite3"))
+    with out:
+        src.backup(out)
+    out.close()
+    src.close()
+    PY
+
+    # Resto del estado: adjuntos, envíos, configuración y claves RSA.
+    # db.sqlite3 se excluye porque ya va por la copia consistente.
+    tar czf "$DEST/data-files.tgz" -C /data \
+      --exclude=icon_cache --exclude=db.sqlite3 \
+      --exclude=db.sqlite3-wal --exclude=db.sqlite3-shm .
+
+    # Retención: las 7 copias más recientes.
+    OLD="$(ls -1dt /backup/*/ 2>/dev/null | tail -n +8 || true)"
+    [ -z "$OLD" ] || echo "$OLD" | xargs rm -rf
+
+    echo "backup $TS: $(du -sh "$DEST" | cut -f1)"

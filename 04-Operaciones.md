@@ -239,6 +239,33 @@ Tras este paso, **el portátil del señor (y el agente que corre en él) deja de
 
 ---
 
+## Teléfono Android y Vaultwarden
+
+### Teléfono (Redmi 7A, IP `192.168.1.15`)
+
+- **adb no ve el teléfono**: comprobar `ssh D2 "sudo lxc exec k8s-worker-2 -- systemctl status adb-server"` y `ssh D2 "journalctl -t phone-usb-sync -n 20"`. Si el nodo USB no está en el LXC, `phone-usb-sync.timer` lo reengancha en <45 s; forzar con `sudo systemctl start phone-usb-sync.service` en D2.
+- **Autorización**: si `adb devices` muestra `unauthorized`, desbloquear el teléfono y aceptar «Siempre permitir».
+- **IP**: la configuración es por red guardada (Wi-Fi → red → Modificar → Avanzado → IP estática). Tras un reset de fábrica hay que repetirla.
+- **Instalar APK**: `adb install` da `INSTALL_FAILED_USER_RESTRICTED` por MIUI. Copiar el APK a `/sdcard/Download`, abrirlo desde el gestor de archivos, autorizar «instalar apps desconocidas» para esa fuente y aceptar el aviso de MIUI.
+- **Debloat reversible**: `./scripts/phone-debloat.sh --status`; para deshacer un paquete `--restore <paquete>` (o `--restore-all`). Un reset de fábrica restaura todo.
+- **Termux**: `adb shell run-as com.termux /data/data/com.termux/files/usr/bin/bash -lc '<orden>'`.
+
+### Vaultwarden (`https://vault.elarreglador.eu`)
+
+- **Primera cuenta** (ya creada: `dlab.cluster@gmail.com`, organización `d-lab`; el registro está cerrado; procedimiento para otra cuenta):
+  ```bash
+  ssh server "kubectl -n vaultwarden set env deploy/vaultwarden SIGNUPS_ALLOWED=true"
+  # registrar en la web y guardar la contraseña maestra
+  ssh server "kubectl -n vaultwarden set env deploy/vaultwarden SIGNUPS_ALLOWED=false"
+  ```
+- **Panel admin**: `/admin` con el `ADMIN_TOKEN` de `info_sensible/vaultwarden.env` (600, gitignored).
+- **SMTP**: Gmail configurado en el Secret `vaultwarden-smtp` (desde `info_sensible/vaultwarden.env`). Tras cambiar las claves: `kubectl -n vaultwarden rollout restart deploy/vaultwarden`.
+- **Backup manual**: `ssh server "kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup vaultwarden-backup-manual"` y `kubectl -n vaultwarden logs job/vaultwarden-backup-manual`. El CronJob corre a las `03:30`.
+- **Restauración**: `kubectl -n vaultwarden scale deploy/vaultwarden --replicas=0`; copiar `db.sqlite3` y extraer `data-files.tgz` de la copia en el PVC `vaultwarden-data`; volver a `--replicas=1`.
+- **2FA**: descartado por decisión del Señor (2026-12-18). La contraseña maestra es la única defensa; debe ser larga y única.
+
+---
+
 ## Verificación post-arranque
 
 | Check | Comando | Esperado |
@@ -252,6 +279,9 @@ Tras este paso, **el portátil del señor (y el agente que corre en él) deja de
 | Grafana | ídem `https://grafana.elarreglador.eu` | `200` (página de login) |
 | Node-RED | ídem `https://nodered.elarreglador.eu` | `200` (página de login) |
 | AdGuard | `ssh server "kubectl -n adguard get pods"` + `dig @192.168.1.61 elarreglador.eu` | pod `Running` y DNS responde (si el cutover ya está hecho) |
+| Teléfono Android | `ssh server "kubectl -n opencode exec deploy/opencode -c opencode -- adb devices -l"` | `device` (Redmi 7A) |
+| IP del teléfono | `ADB_SERVER_SOCKET=tcp:192.168.1.32:5037 adb shell ip -4 addr show wlan0` | `192.168.1.15/24` |
+| Vaultwarden | `curl -s -o /dev/null -w '%{http_code}' https://vault.elarreglador.eu` | `200` |
 | WireGuard hosts | `systemctl is-active wg-quick@wg0` en D1/D2 | `active` (split-tunnel se regenera en cada boot) |
 | Alertas | Grafana | solo las de diseño |
 
