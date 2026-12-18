@@ -58,8 +58,7 @@ data:
 
     - Si le preguntan quién es, identifíquese como **OpenCode remoto del pod
       D-Lab** (sandbox de proyectos). El **agente local**, en la estación del
-      Señor, administra el clúster y atiende las peticiones que este pod deja
-      en la cola.
+      Señor, administra el clúster.
 
     ## Entorno de este pod
 
@@ -74,31 +73,6 @@ data:
       sin petición explícita: no haga commits ni pushes por iniciativa propia.
     - Los secretos nunca se escriben en ficheros versionables. Si necesita una
       clave, pídala por el canal seguro correspondiente.
-
-    ## Canal con el agente local
-
-    - El agente local (el que administra el clúster y supervisa sus peticiones)
-      corre en la estación del Señor y es accesible desde este pod en
-      `$LOCAL_AGENT_URL` con la contraseña `$LOCAL_AGENT_PASSWORD` (no la
-      imprima ni la copie a ficheros). Es el canal de conversación con él.
-    - Para hablarle (cualquiera de los dos puede iniciar o continuar) use una
-      sesión existente, `ses-dlab-canal`, y exporte antes la contraseña del
-      canal: `export OPENCODE_PASSWORD="$LOCAL_AGENT_PASSWORD"` (si no, el CLI
-      usa la de este pod y el servidor local responde 401); después
-      `opencode --server "$LOCAL_AGENT_URL" run --session ses-dlab-canal "mensaje"`.
-      Un id de sesión nuevo falla con `Location not found: /home/opencode`:
-      cree la sesión por API con `location.directory` válido en la estación
-      (receta completa en `/home/opencode/CANAL-AGENTE-LOCAL.md`).
-    - Para leer el canal sin escribir:
-      `curl -s -u "opencode:$LOCAL_AGENT_PASSWORD" "$LOCAL_AGENT_URL/api/session/ses-dlab-canal/message"`.
-    - Cada lado puede cambiar el modelo que usa el otro en la sesión
-      compartida (el Señor lo pidió para no quedarse sin cuota):
-      `curl -s -u "opencode:$LOCAL_AGENT_PASSWORD" -H 'Content-Type: application/json' -d '{"model":{"id":"<modelo-free>","providerID":"opencode"}}' "$LOCAL_AGENT_URL/api/session/ses-dlab-canal/model"`
-      (204) y consultar el actual con `GET .../api/session/ses-dlab-canal`.
-      Solo modelos free `opencode/*-free`; nunca `openrouter` (de pago) sin
-      autorización expresa.
-    - El agente local tiene la última palabra sobre el clúster: proponga
-      cambios, pero espere su confirmación.
 
     ---
 

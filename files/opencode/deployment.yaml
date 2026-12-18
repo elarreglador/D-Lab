@@ -159,16 +159,6 @@ spec:
                 secretKeyRef:
                   name: nodered-agent-auth
                   key: NODERED_ADMIN_PASSWORD
-            # Canal con el agente local (G9): el pod puede iniciar o continuar
-            # conversaciones en su servidor OpenCode. La contraseña solo vive
-            # en el Secret local-agent-auth y no se imprime.
-            - name: LOCAL_AGENT_URL
-              value: http://192.168.1.102:4097
-            - name: LOCAL_AGENT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: local-agent-auth
-                  key: LOCAL_AGENT_PASSWORD
           ports:
             - name: http
               containerPort: 4096
@@ -217,11 +207,6 @@ spec:
             - name: nodered-admin-skill
               mountPath: /home/opencode/.config/opencode/skills/nodered-admin/scripts/nodered-admin.mjs
               subPath: nodered-admin.mjs
-              readOnly: true
-            # Skill cluster-requests: protocolo de peticiones al agente local.
-            - name: cluster-requests-skill
-              mountPath: /home/opencode/.config/opencode/skills/cluster-requests/SKILL.md
-              subPath: SKILL.md
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -286,9 +271,6 @@ spec:
         - name: nodered-admin-skill
           configMap:
             name: nodered-admin-skill
-        - name: cluster-requests-skill
-          configMap:
-            name: cluster-requests-skill
         - name: gitroot
           emptyDir: {}
         - name: tmp
