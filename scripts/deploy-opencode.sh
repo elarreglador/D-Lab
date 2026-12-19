@@ -31,10 +31,12 @@ set -euo pipefail
 BASE="$(cd "$(dirname "$0")/.." && pwd)"
 DG="$BASE/files/opencode"
 SKILL_DIR="$DG/skills/nodered-admin"
+VW_SKILL_DIR="$DG/skills/vaultwarden"
 KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="opencode"
 ENV_FILE="${OPENCODE_ENV_FILE:-$BASE/info_sensible/opencode.env}"
 NODERED_AGENT_ENV_FILE="${NODERED_AGENT_ENV_FILE:-$BASE/info_sensible/nodered-agent.env}"
+VAULT_AGENT_ENV_FILE="${VAULT_AGENT_ENV_FILE:-$BASE/info_sensible/vaultwarden-agent.env}"
 MANIFESTS="pvc.yaml configmap.yaml rbac.yaml deployment.yaml service.yaml certificate.yaml ingress.yaml networkpolicy.yaml"
 
 if [[ ! -f "$ENV_FILE" ]]; then
@@ -50,12 +52,22 @@ if [[ -f "$NODERED_AGENT_ENV_FILE" ]]; then
   # shellcheck disable=SC1090
   . "$NODERED_AGENT_ENV_FILE"
 fi
+if [[ -f "$VAULT_AGENT_ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  . "$VAULT_AGENT_ENV_FILE"
+fi
 set +a
 : "${OPENCODE_PASSWORD:?OPENCODE_PASSWORD no definida en $ENV_FILE}"
 : "${NODERED_OPENCODE_PASSWORD:?NODERED_OPENCODE_PASSWORD no definida en entorno o $NODERED_AGENT_ENV_FILE}"
+: "${VAULTWARDEN_AGENT_EMAIL:?VAULTWARDEN_AGENT_EMAIL no definida en $VAULT_AGENT_ENV_FILE}"
+: "${VAULTWARDEN_AGENT_PASSWORD:?VAULTWARDEN_AGENT_PASSWORD no definida en $VAULT_AGENT_ENV_FILE}"
 
 if [[ ! -f "$SKILL_DIR/SKILL.md" || ! -f "$SKILL_DIR/scripts/nodered-admin.mjs" ]]; then
   echo "ERROR: falta $SKILL_DIR/SKILL.md o scripts/nodered-admin.mjs" >&2
+  exit 1
+fi
+if [[ ! -f "$VW_SKILL_DIR/SKILL.md" || ! -f "$VW_SKILL_DIR/scripts/vaultwarden-agent.sh" ]]; then
+  echo "ERROR: falta $VW_SKILL_DIR/SKILL.md o scripts/vaultwarden-agent.sh" >&2
   exit 1
 fi
 
@@ -65,6 +77,14 @@ nodered_admin_skill_manifest() {
   sed 's/^/    /' "$SKILL_DIR/SKILL.md"
   printf '  nodered-admin.mjs: |\n'
   sed 's/^/    /' "$SKILL_DIR/scripts/nodered-admin.mjs"
+}
+
+vaultwarden_skill_manifest() {
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: vaultwarden-skill\n  namespace: %s\ndata:\n' "$NS"
+  printf '  SKILL.md: |\n'
+  sed 's/^/    /' "$VW_SKILL_DIR/SKILL.md"
+  printf '  vaultwarden-agent.sh: |\n'
+  sed 's/^/    /' "$VW_SKILL_DIR/scripts/vaultwarden-agent.sh"
 }
 
 echo "[1/7] Namespace e identidad..."
@@ -82,6 +102,9 @@ done
 printf '  -> nodered-admin-skill ... '
 nodered_admin_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -" >/dev/null
 echo "OK"
+printf '  -> vaultwarden-skill ... '
+vaultwarden_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -" >/dev/null
+echo "OK"
 
 echo
 echo "[3/7] Secrets (por stdin)..."
@@ -97,11 +120,15 @@ fi
 # Secret separado, no K8s API desde el pod. No imprimir NODERED_ADMIN_PASSWORD.
 printf 'NODERED_ADMIN_PASSWORD=%s\n' "$NODERED_OPENCODE_PASSWORD" \
   | ssh "$KUBECTL_HOST" "kubectl -n $NS create secret generic nodered-agent-auth --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -"
+# Credenciales de la cuenta limitada de Vaultwarden (skill vaultwarden).
+cat "$VAULT_AGENT_ENV_FILE" \
+  | ssh "$KUBECTL_HOST" "kubectl -n $NS create secret generic vaultwarden-agent --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -"
 
 echo
 echo "[4/7] Skills (ConfigMaps read-only)..."
 # ConfigMap keys no pueden contener '/', por eso SKILL.md + nodered-admin.mjs se montan por subPath.
 nodered_admin_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+vaultwarden_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 
 echo
 echo "[5/7] Aplicando manifiestos..."
@@ -115,6 +142,7 @@ echo
 # sin hash el servidor puede seguir usando instrucciones antiguas.
 CFG_SUM="$(
   sha256sum "$DG/configmap.yaml" "$SKILL_DIR/SKILL.md" "$SKILL_DIR/scripts/nodered-admin.mjs" \
+    "$VW_SKILL_DIR/SKILL.md" "$VW_SKILL_DIR/scripts/vaultwarden-agent.sh" \
     | sha256sum | cut -d' ' -f1
 )"
 echo "[6/7] Rollout si cambió la configuración (sha256 $CFG_SUM)..."
@@ -135,6 +163,7 @@ done
 echo
 echo "Listo. Abrir https://opencode.elarreglador.eu y entrar con la contraseña de $ENV_FILE."
 echo "Node-RED nodered-admin: skill montada; Secret nodered-agent-auth; no se imprime NODERED_ADMIN_PASSWORD."
+echo "Vaultwarden: skill vaultwarden montada; Secret vaultwarden-agent; no se imprimen credenciales."
 echo "PRERREQUISITO: el registro DNS de opencode.elarreglador.eu debe apuntar al ingress."
 echo "PRERREQUISITO Node-RED: usuario opencode flows.read+flows.write; NetworkPolicy opencode↔nodered:1880."
 echo "kubectl en el pod: SA opencode-agent; escritura en cara/provisioner/projects. Verificar:"

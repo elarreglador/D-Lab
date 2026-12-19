@@ -190,6 +190,11 @@ spec:
                 secretKeyRef:
                   name: nodered-agent-auth
                   key: NODERED_ADMIN_PASSWORD
+          # Cuenta limitada del agente en Vaultwarden (skill vaultwarden).
+          # Las claves VAULTWARDEN_* viven en el Secret, nunca en el repo.
+          envFrom:
+            - secretRef:
+                name: vaultwarden-agent
           ports:
             - name: http
               containerPort: 4096
@@ -238,6 +243,15 @@ spec:
             - name: nodered-admin-skill
               mountPath: /home/opencode/.config/opencode/skills/nodered-admin/scripts/nodered-admin.mjs
               subPath: nodered-admin.mjs
+              readOnly: true
+            # Skill vaultwarden, read-only. El secreto llega por envFrom.
+            - name: vaultwarden-skill
+              mountPath: /home/opencode/.config/opencode/skills/vaultwarden/SKILL.md
+              subPath: SKILL.md
+              readOnly: true
+            - name: vaultwarden-skill
+              mountPath: /home/opencode/.config/opencode/skills/vaultwarden/scripts/vaultwarden-agent.sh
+              subPath: vaultwarden-agent.sh
               readOnly: true
             # Token de opencode-agent (1 h, renovado por kubelet), CA y
             # namespace. Solo en este contenedor: playwright-mcp no lo recibe.
@@ -307,6 +321,9 @@ spec:
         - name: nodered-admin-skill
           configMap:
             name: nodered-admin-skill
+        - name: vaultwarden-skill
+          configMap:
+            name: vaultwarden-skill
         - name: gitroot
           emptyDir: {}
         # Equivalente manual del volumen `kube-api-access` que kubelet monta

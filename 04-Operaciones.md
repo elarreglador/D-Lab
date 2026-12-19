@@ -260,8 +260,10 @@ Tras este paso, **el portátil del señor (y el agente que corre en él) deja de
   ```
 - **Panel admin**: `/admin` con el `ADMIN_TOKEN` de `info_sensible/vaultwarden.env` (600, gitignored).
 - **SMTP**: Gmail configurado en el Secret `vaultwarden-smtp` (desde `info_sensible/vaultwarden.env`). Tras cambiar las claves: `kubectl -n vaultwarden rollout restart deploy/vaultwarden`.
+- **Confirmar a un miembro**: organización → Members → fila del agente → Confirm. Sin esto el miembro queda `Accepted` y no ve la organización en su bóveda.
 - **Backup manual**: `ssh server "kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup vaultwarden-backup-manual"` y `kubectl -n vaultwarden logs job/vaultwarden-backup-manual`. El CronJob corre a las `03:30`.
 - **Restauración**: `kubectl -n vaultwarden scale deploy/vaultwarden --replicas=0`; copiar `db.sqlite3` y extraer `data-files.tgz` de la copia en el PVC `vaultwarden-data`; volver a `--replicas=1`.
+- **Agente**: cuenta limitada `dlab.cluster+agente@gmail.com` confirmada por el propietario (acceso de escritura a 1 colección). La skill `vaultwarden` y el Secret `vaultwarden-agent` viven en el pod de OpenCode; el cliente `bw` se está verificando.
 - **2FA**: descartado por decisión del Señor (2026-12-18). La contraseña maestra es la única defensa; debe ser larga y única.
 
 ---

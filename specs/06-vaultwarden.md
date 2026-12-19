@@ -49,6 +49,8 @@ Después: crear la organización `d-lab` y la colección `automatizacion`, invit
 a la cuenta del agente y darle acceso solo a esa colección. La contraseña
 maestra del agente se guarda como Secret del pod de OpenCode.
 
+Cuenta del agente: `dlab.cluster+agente@gmail.com` (alias plus de la cuenta principal, no un Gmail distinto), creada `2026-12-18`; su contraseña maestra está en `info_sensible/vaultwarden-agent.env` (600) y en el Secret `vaultwarden-agent` del namespace `opencode`. Pertenencia **confirmada** (`status 2`, `verificado 2026-12-19`) y acceso de escritura a 1 colección (`read_only=0`). Cliente `bw` en instalación en el pod.
+
 ## 2FA
 
 Descartado por decisión del Señor (2026-12-18). Consecuencia: la contraseña maestra es la única defensa, así que debe ser larga, única y no reutilizada.
@@ -62,6 +64,15 @@ Configurado con Gmail: `smtp.gmail.com:587`, STARTTLS, remitente
 pod OK y correo de prueba aceptado por Gmail. Tras cambiar las claves hay que
 reiniciar el Deployment (`kubectl -n vaultwarden rollout restart deploy/vaultwarden`).
 
+## Cliente del agente
+
+- Skill `vaultwarden` en el pod de OpenCode (`files/opencode/skills/vaultwarden/`),
+  montada por el ConfigMap `vaultwarden-skill`; las credenciales de la cuenta
+  limitada llegan por `envFrom` del Secret `vaultwarden-agent`.
+- CLI `bw` en el PVC del pod (`@bitwarden/cli-dlab`) con lanzador
+  `.toolchain/bin/bw`. Instalación en curso al escribir esto; verificación
+  operativa pendiente.
+
 ## Backup y restauración
 
 - Job manual: `kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup <nombre>`.
@@ -74,7 +85,6 @@ reiniciar el Deployment (`kubectl -n vaultwarden rollout restart deploy/vaultwar
 
 ## Pendiente
 
-- Cuenta limitada del agente (requiere SMTP para la invitación) o bóveda
-  separada; organización y colecciones ya creadas.
-- Registrar el cliente en el teléfono (hecho) y en G9 (pendiente por decisión
-  del Señor).
+- Cuenta limitada del agente: creada; falta invitarla a `automatizacion` y
+  aceptar la invitación, además del cliente `bw`/web en el pod.
+- Registrar el cliente en G9 (pendiente por decisión del Señor).

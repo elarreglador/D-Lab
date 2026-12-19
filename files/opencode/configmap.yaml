@@ -110,6 +110,7 @@ data:
     - Antes de editar, lee el archivo y respeta sus convenciones.
     - Verifica los cambios con tests (creándolos si no existen).
     - Nunca expongas secretos en código o documentación; guárdalos en un directorio `SENSIBLE` excluido con `.gitignore`.
+    - Las credenciales de automatización se guardan en Vaultwarden (organización d-lab, colección automatizacion) con la skill vaultwarden; nunca en el repositorio, en el workspace ni en el chat.
     - No ejecutes comandos destructivos sin confirmación.
     - Revisa el diff completo antes de dar por terminada la tarea: sin cambios no solicitados, sin código muerto y sin secretos.
     - Prioriza la seguridad.
