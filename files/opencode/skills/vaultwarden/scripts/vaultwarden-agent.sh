@@ -7,6 +7,16 @@
 # VAULTWARDEN_AGENT_PASSWORD, VAULTWARDEN_SERVER_URL). Nunca se imprimen.
 set -eu
 
+# bw vive en .toolchain/bin (PATH del agente) o .local/bin; no siempre está en
+# el PATH de un shell no interactivo.
+PATH="/home/opencode/.toolchain/bin:/home/opencode/.local/bin:$PATH"
+export PATH
+
+# ~/.config no es escribible en el pod; el CLI guarda ahí su data.json.
+BW_DIR="${BITWARDENCLI_APPDATA_DIR:-/home/opencode/.local/share/bitwarden-cli}"
+mkdir -p "$BW_DIR"
+export BITWARDENCLI_APPDATA_DIR="$BW_DIR"
+
 SERVER="${VAULTWARDEN_SERVER_URL:-https://vault.elarreglador.eu}"
 : "${VAULTWARDEN_AGENT_EMAIL:?falta VAULTWARDEN_AGENT_EMAIL}"
 : "${VAULTWARDEN_AGENT_PASSWORD:?falta VAULTWARDEN_AGENT_PASSWORD}"

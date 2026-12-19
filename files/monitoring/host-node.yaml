@@ -11,7 +11,7 @@ spec:
   ports:
     - name: metrics
       port: 9100
-      targetPort: 9100
+      targetPort: 19300
     - name: d1-relay
       port: 19100
       targetPort: 19100
@@ -22,17 +22,16 @@ metadata:
   name: host-node
   namespace: monitoring
 subsets:
-  # D2 expone su propio node_exporter del host físico.
+  # Los exporters del host físico de D2 y los relays hacia D1 viven en el host
+  # 192.168.1.12, que NO es alcanzable desde pods del LXC de ese mismo host
+  # (aislamiento macvlan). Se exponen en la IP del LXC con dispositivos proxy
+  # de LXD (bind=instance): .32:19300 -> .12:9100, .32:19100 -> .12:19100.
   - addresses:
-      - ip: 192.168.1.12
+      - ip: 192.168.1.32
     ports:
       - name: metrics
-        port: 9100
+        port: 19300
         protocol: TCP
-  # D1 no es alcanzable desde el cluster; se scrapea vía un relay (socat) en D2.
-  - addresses:
-      - ip: 192.168.1.12
-    ports:
       - name: d1-relay
         port: 19100
         protocol: TCP

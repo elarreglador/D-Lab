@@ -48,7 +48,7 @@ ITEM=$($VW bw get template item | jq \
   --arg o "$ORG" --arg c "$COL" \
   '.type=1 | .name=$n | .organizationId=$o | .collectionIds=[$c]
    | .login.username=$u | .login.password=$p')
-$VW bw create item "$ITEM" >/dev/null && echo "guardado"
+$VW bw create item "$(printf '%s' "$ITEM" | $VW bw encode)" >/dev/null && echo "guardado"
 
 # Consultar metadatos (sin el secreto)
 $VW bw get item "nombre-de-la-entrada" | jq '{name, username: .login.username, uris: .login.uris}'

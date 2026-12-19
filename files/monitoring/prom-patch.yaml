@@ -1,0 +1,32 @@
+spec:
+  scrapeInterval: 60s
+  retention: 48h
+  query:
+    maxConcurrency: 4
+    timeout: 30s
+  containers:
+    - name: prometheus
+      livenessProbe:
+        httpGet:
+          path: /-/healthy
+          port: http-web
+          scheme: HTTP
+        failureThreshold: 6
+        periodSeconds: 30
+        timeoutSeconds: 10
+      readinessProbe:
+        httpGet:
+          path: /-/ready
+          port: http-web
+          scheme: HTTP
+        failureThreshold: 6
+        periodSeconds: 30
+        timeoutSeconds: 10
+      startupProbe:
+        httpGet:
+          path: /-/ready
+          port: http-web
+          scheme: HTTP
+        failureThreshold: 40
+        periodSeconds: 30
+        timeoutSeconds: 10

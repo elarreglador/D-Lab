@@ -19,10 +19,12 @@ metadata:
   name: dv0-host
   namespace: monitoring
 subsets:
-  # DV0 (VM IONOS) no está en la LAN del cluster; su node_exporter (10.8.0.1:9100, túnel
-  # WireGuard) se scrapea vía un relay (socat) en D2, igual que D1.
+  # DV0 (VM IONOS) no está en la LAN del cluster; su node_exporter (10.8.0.1:9100,
+  # túnel WireGuard) se scrapea vía un relay (socat) en D2. El relay vive en el
+  # host 192.168.1.12, inalcanzable desde pods del LXC de ese mismo host
+  # (macvlan), así que se expone en .32:19200 con un proxy de LXD (bind=instance).
   - addresses:
-      - ip: 192.168.1.12
+      - ip: 192.168.1.32
     ports:
       - name: metrics
         port: 19200
