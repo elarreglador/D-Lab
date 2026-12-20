@@ -75,6 +75,11 @@ data:
       `alpine/git`). Úselo para clonar, inspeccionar y preparar cambios en su
       workspace `/home/opencode`. `git push` está permitido, pero no lo ejecute
       sin petición explícita: no haga commits ni pushes por iniciativa propia.
+    - El teléfono Android del laboratorio se gestiona por `adb` (cliente en el
+      PATH y `ADB_SERVER_SOCKET` ya configurada; única excepción de la
+      NetworkPolicy hacia la LAN). Úselo con la skill `android-phone`: sin
+      root, sin volcar SMS/notificaciones al chat y con confirmación antes de
+      reiniciar, desinstalar o borrar.
     - Los secretos nunca se escriben en ficheros versionables. Si necesita una
       clave, pídala por el canal seguro correspondiente.
 
@@ -166,8 +171,9 @@ data:
       pods no. No intente alcanzar los hosts (`192.168.1.0/24`), WireGuard
       (`10.8.0.1:9622`), LXC ni otros pods/Service del cluster: la
       NetworkPolicy lo bloquea salvo el API, el API de aprovisionamiento
-      `10.108.0.50:8080` y, para la skill `nodered-admin`, Node-RED
-      `nodered.pods.svc:1880`.
+      `10.108.0.50:8080`, para la skill `nodered-admin` Node-RED
+      `nodered.pods.svc:1880` y, para la skill `android-phone`, el servidor
+      adb del teléfono `192.168.1.32:5037`.
     - Herramientas típicas persistentes en `/home/opencode/.local/tools` (PVC):
       `node/npm`, `python3/pip`, `jq/yq`, `curl/wget`, `nc/ncat`, `socat`,
       `git`, `bash`, `zsh`, `fish`, `make`, `gcc/g++`, `cmake`, `ninja`, `meson`,

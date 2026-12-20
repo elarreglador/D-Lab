@@ -46,7 +46,12 @@ USB del teléfono → D2 → LXC k8s-worker-2 → adb-server 192.168.1.32:5037
   LXD no lo actualiza tras reconectar el cable.
 - **Pod**: `ADB_SERVER_SOCKET=tcp:192.168.1.32:5037` en
   `files/opencode/deployment.yaml`; así cualquier `adb` funciona aunque el
-  PATH anteponga el SDK de Flutter.
+  PATH anteponga el SDK de Flutter. El initContainer enlaza el `adb` de
+  platform-tools en `.local/tools/bin/adb` (`verificado 2026-12-20`: un paquete
+  instalado a mano se perdió al reconstruirse el prefijo el 2026-12-18).
+- **Skill `android-phone`**: recetas de gestión del teléfono desde el pod
+  (`files/opencode/skills/android-phone/SKILL.md`, ConfigMap montado
+  read-only en `/home/opencode/.config/opencode/skills/android-phone/`).
 - **G9**: `~/.bashrc` exporta la misma variable si no está definida.
 - **Hallazgo macvlan**: el LXC no puede hablar con la IP de su propio host, por
   eso el servidor adb vive dentro del LXC y no en D2.
@@ -88,6 +93,9 @@ USB del teléfono → D2 → LXC k8s-worker-2 → adb-server 192.168.1.32:5037
    `ssh D2 "sudo systemctl restart adb-server"` dentro del LXC
    (`lxc exec k8s-worker-2 -- systemctl restart adb-server`) y revisar
    `journalctl -t phone-usb-sync` en D2.
+   Si `adb: not found`, el enlace `.local/tools/bin/adb` desapareció:
+   `ln -sf /home/opencode/.toolchain/android-sdk/platform-tools/adb /home/opencode/.local/tools/bin/adb`
+   (o reiniciar el pod para que el initContainer lo recree).
 2. Si el teléfono pide autorización, desbloquear y aceptar «Siempre permitir».
 3. Si el Wi-Fi quedó mal configurado, el adb por USB sigue funcionando:
    corregir la red desde Ajustes del teléfono.

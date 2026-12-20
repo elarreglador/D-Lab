@@ -32,6 +32,7 @@ BASE="$(cd "$(dirname "$0")/.." && pwd)"
 DG="$BASE/files/opencode"
 SKILL_DIR="$DG/skills/nodered-admin"
 VW_SKILL_DIR="$DG/skills/vaultwarden"
+AP_SKILL_DIR="$DG/skills/android-phone"
 KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="opencode"
 ENV_FILE="${OPENCODE_ENV_FILE:-$BASE/info_sensible/opencode.env}"
@@ -70,6 +71,10 @@ if [[ ! -f "$VW_SKILL_DIR/SKILL.md" || ! -f "$VW_SKILL_DIR/scripts/vaultwarden-a
   echo "ERROR: falta $VW_SKILL_DIR/SKILL.md o scripts/vaultwarden-agent.sh" >&2
   exit 1
 fi
+if [[ ! -f "$AP_SKILL_DIR/SKILL.md" ]]; then
+  echo "ERROR: falta $AP_SKILL_DIR/SKILL.md" >&2
+  exit 1
+fi
 
 nodered_admin_skill_manifest() {
   printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: nodered-admin-skill\n  namespace: %s\ndata:\n' "$NS"
@@ -85,6 +90,12 @@ vaultwarden_skill_manifest() {
   sed 's/^/    /' "$VW_SKILL_DIR/SKILL.md"
   printf '  vaultwarden-agent.sh: |\n'
   sed 's/^/    /' "$VW_SKILL_DIR/scripts/vaultwarden-agent.sh"
+}
+
+android_phone_skill_manifest() {
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: android-phone-skill\n  namespace: %s\ndata:\n' "$NS"
+  printf '  SKILL.md: |\n'
+  sed 's/^/    /' "$AP_SKILL_DIR/SKILL.md"
 }
 
 echo "[1/7] Namespace e identidad..."
@@ -104,6 +115,9 @@ nodered_admin_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=serv
 echo "OK"
 printf '  -> vaultwarden-skill ... '
 vaultwarden_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -" >/dev/null
+echo "OK"
+printf '  -> android-phone-skill ... '
+android_phone_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply --dry-run=server -f -" >/dev/null
 echo "OK"
 
 echo
@@ -129,6 +143,7 @@ echo "[4/7] Skills (ConfigMaps read-only)..."
 # ConfigMap keys no pueden contener '/', por eso SKILL.md + nodered-admin.mjs se montan por subPath.
 nodered_admin_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 vaultwarden_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+android_phone_skill_manifest | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 
 echo
 echo "[5/7] Aplicando manifiestos..."
@@ -143,6 +158,7 @@ echo
 CFG_SUM="$(
   sha256sum "$DG/configmap.yaml" "$SKILL_DIR/SKILL.md" "$SKILL_DIR/scripts/nodered-admin.mjs" \
     "$VW_SKILL_DIR/SKILL.md" "$VW_SKILL_DIR/scripts/vaultwarden-agent.sh" \
+    "$AP_SKILL_DIR/SKILL.md" \
     | sha256sum | cut -d' ' -f1
 )"
 echo "[6/7] Rollout si cambió la configuración (sha256 $CFG_SUM)..."

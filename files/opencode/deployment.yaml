@@ -106,6 +106,13 @@ spec:
               ln -sf "$TOOLS_DIR/usr/bin/python3" "$TOOLS_DIR/bin/python"
               ln -sf "$TOOLS_DIR/usr/bin/ncat" "$TOOLS_DIR/bin/nc"
               ln -sf "$TOOLS_DIR/usr/bin/ncat" "$TOOLS_DIR/bin/ncat"
+              # Cliente adb del teléfono Android: reutiliza el platform-tools
+              # del SDK ya presente en el PVC (el prefijo .local/tools se
+              # reconstruye y los paquetes instalados a mano se pierden).
+              # ADB_SERVER_SOCKET del contenedor apunta al servidor adb del LXC.
+              if [ -x /home/opencode/.toolchain/android-sdk/platform-tools/adb ]; then
+                ln -sf /home/opencode/.toolchain/android-sdk/platform-tools/adb "$TOOLS_DIR/bin/adb"
+              fi
               command -v "$TOOLS_DIR/bin/node" && command -v "$TOOLS_DIR/usr/bin/python3" && command -v "$TOOLS_DIR/usr/bin/jq" && command -v "$TOOLS_DIR/usr/bin/curl"
               command -v "$TOOLS_DIR/bin/nc" && command -v "$TOOLS_DIR/usr/bin/socat" && command -v "$TOOLS_DIR/usr/bin/git" && command -v "$TOOLS_DIR/usr/bin/make"
               command -v "$TOOLS_DIR/usr/bin/gcc" && command -v "$TOOLS_DIR/usr/bin/go" && command -v "$TOOLS_DIR/usr/bin/cargo"
@@ -253,6 +260,11 @@ spec:
               mountPath: /home/opencode/.config/opencode/skills/vaultwarden/scripts/vaultwarden-agent.sh
               subPath: vaultwarden-agent.sh
               readOnly: true
+            # Skill android-phone, read-only: recetas adb del teléfono.
+            - name: android-phone-skill
+              mountPath: /home/opencode/.config/opencode/skills/android-phone/SKILL.md
+              subPath: SKILL.md
+              readOnly: true
             # Token de opencode-agent (1 h, renovado por kubelet), CA y
             # namespace. Solo en este contenedor: playwright-mcp no lo recibe.
             - name: kube-api-access
@@ -326,6 +338,9 @@ spec:
             name: vaultwarden-skill
             # El script se invoca directamente; ConfigMap monta 0644 por defecto.
             defaultMode: 0755
+        - name: android-phone-skill
+          configMap:
+            name: android-phone-skill
         - name: gitroot
           emptyDir: {}
         # Equivalente manual del volumen `kube-api-access` que kubelet monta
