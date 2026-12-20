@@ -12,7 +12,7 @@
   <meta property="og:title" content="David Moreno — Automatización · Infraestructura IoT · SRE">
   <meta property="og:description" content="Perfil híbrido entre electricidad y programación. Linux de vieja escuela, sistemas embebidos y fiabilidad de infraestructuras críticas.">
   <link rel="icon" href="dlab.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261128">
+  <link rel="stylesheet" href="styles.css?v=20261220">
   <link rel="stylesheet" href="acerca-de-ti.css?v=20260818">
   <script>
     (function () {
@@ -27,6 +27,20 @@
   </script>
 </head>
 <body>
+  <dialog class="aviso" id="aviso-memoria" aria-labelledby="aviso-titulo" aria-describedby="aviso-texto">
+    <div class="aviso-card">
+      <p class="aviso-kicker">D-Lab · Aviso de servicio</p>
+      <h2 id="aviso-titulo">Mantenimiento en curso</h2>
+      <p id="aviso-texto">
+        Algunos servicios están temporalmente fuera de línea por falta de memoria
+        en el cluster. La ampliación ya está en marcha y, en cuanto esté lista, los
+        servicios apagados volverán a levantarse uno a uno.
+      </p>
+      <p class="aviso-gracias">Gracias por la paciencia.</p>
+      <button class="btn btn-primary aviso-btn" id="aviso-aceptar" type="button">Aceptar</button>
+    </div>
+  </dialog>
+
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
 
   <header class="site-header">
@@ -246,6 +260,32 @@
       });
 
       render(document.documentElement.dataset.theme);
+    })();
+  </script>
+  <script>
+    (function () {
+      var dlg = document.getElementById("aviso-memoria");
+      if (!dlg) return;
+      var aceptar = document.getElementById("aviso-aceptar");
+
+      function cerrar() {
+        if (typeof dlg.close === "function") dlg.close();
+        else dlg.removeAttribute("open");
+        document.documentElement.classList.remove("aviso-abierto");
+      }
+
+      // El aviso bloquea la página hasta aceptarlo: ni Escape ni el fondo lo cierran.
+      dlg.addEventListener("cancel", function (e) { e.preventDefault(); });
+      aceptar.addEventListener("click", cerrar);
+
+      document.documentElement.classList.add("aviso-abierto");
+      if (typeof dlg.showModal === "function") {
+        dlg.showModal();
+      } else {
+        document.documentElement.classList.add("aviso-fallback");
+        dlg.setAttribute("open", "");
+      }
+      aceptar.focus();
     })();
   </script>
 </body>

@@ -370,6 +370,86 @@ button.btn {
   border-color: var(--accent-hover);
 }
 
+/* Aviso modal de mantenimiento: bloquea la página hasta pulsar «Aceptar» */
+.aviso {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  max-width: none;
+  max-height: none;
+}
+
+.aviso::backdrop {
+  background: rgba(4, 8, 14, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.aviso:not([open]) {
+  display: none;
+}
+
+.aviso-card {
+  width: min(30rem, calc(100vw - 2rem));
+  margin: auto;
+  padding: 1.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  text-align: left;
+}
+
+.aviso-kicker {
+  margin: 0 0 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.aviso h2 {
+  margin: 0 0 0.9rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.aviso p {
+  margin: 0 0 1rem;
+  color: var(--text-muted);
+  font-size: 0.98rem;
+}
+
+.aviso .aviso-gracias {
+  margin: 0 0 1.4rem;
+}
+
+.aviso-btn {
+  width: 100%;
+  padding: 0.6rem 1.2rem;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Con el aviso abierto no se desplaza la página de fondo */
+html.aviso-abierto {
+  overflow: hidden;
+}
+
+/* Navegadores sin <dialog> modal: overlay fijo como paracaídas */
+html.aviso-fallback .aviso[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: flex;
+  padding: 1rem;
+  background: rgba(4, 8, 14, 0.72);
+}
+
 .section {
   max-width: 960px;
   margin: 0 auto;
