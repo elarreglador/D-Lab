@@ -1,7 +1,7 @@
 # SPEC 05 — Teléfono Android como recurso permanente
 
 Fecha: 2026-12-18
-Estado: operativo (`verificado 2026-12-18`)
+Estado: operativo (`verificado 2026-12-20`)
 
 ## Resumen
 
@@ -15,6 +15,7 @@ propias con Termux. Sin root.
 |---|---|
 | Modelo | Xiaomi Redmi 7A (`pine_eea`) |
 | Android | 10, MIUI 12, SDK 29 |
+| ABI | `armeabi-v7a` (ROM de 32 bits; los APK sin librerías nativas o con `armeabi-v7a` sirven) |
 | Root | No; shell `uid=2000(shell)` |
 | Cuenta Google | Propia del laboratorio |
 | SIM | Propia, con número propio (operador Orange) |
@@ -85,7 +86,46 @@ USB del teléfono → D2 → LXC k8s-worker-2 → adb-server 192.168.1.32:5037
 - **SMS/notificaciones**: `content query --uri content://sms` funciona sin
   error de permisos (0 filas: aún no hay SMS). El envío no se ha probado.
 - **Automatización**: `input tap/text/keyevent`, `uiautomator dump`,
-  `screencap`, `screenrecord`, cámara mediante su Activity.
+  `screencap`, `screenrecord`, cámara mediante su Activity. Las coordenadas de
+  `input tap` coinciden con las `bounds` del dump de uiautomator aunque la
+  captura de pantalla salga en otra orientación: guiarse siempre por el dump.
+- **Fondo de pantalla** (`verificado 2026-12-20`): la imagen debe estar
+  indexada en MediaStore (si se copió con `adb push`, forzar el escaneo con
+  `am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/<img>`)
+  y se aplica con el recortador del sistema:
+  `am start -n com.android.wallpapercropper/.WallpaperCropActivity -a android.intent.action.ATTACH_DATA -d content://media/external/images/media/<id> -t image/jpeg -f 1`
+  y pulsando «ESTABLECER FONDO». El flujo `ATTACH_DATA` con `file://` acaba en
+  apps equivocadas (Contactos, Termux) y Galería muere al abrir la foto.
+- **Lienzo del wallpaper** (`verificado 2026-12-20`): con la pantalla en
+  horizontal `dumpsys wallpaper` da `mWidth=1440 mHeight=1440` (cuadrado); una
+  imagen 1440x720 se estira y recorta. Solución: preparar un JPEG cuadrado con
+  la banda nítida 1440x720 en el centro y relleno difuminado arriba/abajo:
+  `convert img -resize 1440x1440^ -gravity center -extent 1440x1440 -blur 0x20 -modulate 60 bg.jpg`
+  y `convert bg.jpg img -gravity center -composite final.jpg`.
+  Para que el texto quede boca arriba en horizontal, el original vertical se
+  gira `-90` (`convert original -rotate -90`).
+
+## Launcher y orientación (2026-12-20)
+
+- MIUI Home (`com.miui.home`) se declara en vertical
+  (`mCurrentAppOrientation=SCREEN_ORIENTATION_PORTRAIT`): no gira aunque el
+  teléfono esté tumbado. `wm set-fix-to-user-rotation enabled` +
+  `wm set-user-rotation lock 1` lo giran a la fuerza, pero MIUI Home no tiene
+  diseño horizontal: queda una franja vertical centrada con barras negras.
+- **Launcher actual: Lawnchair 12.1.0-alpha.4** (`app.lawnchair`, APK de las
+  releases oficiales de GitHub; `minSdk 26`, incluye `armeabi-v7a`). MIUI Home
+  sigue instalado pero ya no es el inicio.
+- Ajuste clave: Configuración de inicio → «Permitir rotación de la pantalla de
+  inicio» (actividad `app.lawnchair/com.android.launcher3.settings.SettingsActivity`).
+- Instalación: `adb install` falla por MIUI (`INSTALL_FAILED_USER_RESTRICTED`).
+  Vía que funciona: Mi File Manager (`com.mi.android.globalFileexplorer`) →
+  Descargas → APK → INSTALAR. Play Protect bloquea el APK al principio
+  («Aplicación bloqueada»): se desactivó temporalmente la verificación con
+  `settings put global package_verifier_enable 0` y se restauró a `1` al
+  terminar.
+- Home por defecto: `cmd package set-home-activity app.lawnchair/.LawnchairLauncher`.
+- Los overrides `wm set-user-rotation`/`wm set-fix-to-user-rotation` **no
+  persisten** tras reiniciar; el ajuste de Lawnchair sí.
 
 ## Recuperación
 
