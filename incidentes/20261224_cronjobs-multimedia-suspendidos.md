@@ -2,7 +2,7 @@
 
 **Fecha:** 2026-12-24
 **Equipos Afectados:** `k8s-worker-2` (192.168.1.32, aMule), `k8s-worker-1` (192.168.1.31, Jellyfin), namespace `multimedia`
-**Estado:** RESUELTO (pipeline reactivado; verificación del catálogo tras el próximo escaneo programado)
+**Estado:** RESUELTO (pipeline reactivado, catálogo corregido y verificado)
 **Severidad:** Media (funcionalidad ausente; ningún dato perdido — las descargas seguían en `/data/amule/incoming`)
 
 ## Descripción
@@ -91,10 +91,41 @@ local Europe/Madrid = UTC+1 en diciembre):
 * **`(verificado 2026-12-24)`** Antes de la reactivación,
   `GET /Items?Recursive=true&IncludeItemTypes=Movie&SearchTerm=Harry` →
   `TotalRecordCount: 0`, confirmando que el síntoma era ausencia de enrutado y no de
-  metadatos. **Pendiente**: repetir la consulta tras `jellyfin-auto-scan` (17:00 UTC)
-  para confirmar las 13 películas con ficha y póster de TMDB, y revisar el nombre
-  `4 Harry Potter Y El Caliz De Fuego (2005).avi` (el «4» inicial puede dificultar el
-  match).
+  metadatos. Tras el escaneo, `GET /Items?…&SearchTerm=Harry` → **7** y
+  `GET /Items?…&SearchTerm=Ice Age` → **5**, todos con año y póster de TMDB;
+  `4 Harry Potter Y El Caliz De Fuego (2005).avi` emparejó correctamente.
+
+### Ajustes de catálogo y hallazgo colateral (`verificado 2026-12-24`)
+
+Al revisar las fichas aparecieron dos defectos de catálogo, corregidos por decisión
+expresa del Señor:
+
+1. **`Harry Potter Y Las Reliquias De La Muerte Parte I.avi` estaba identificado como
+   *Parte 2* (2011, `Tmdb 12445`).** Se renombró a
+   `Harry Potter Y Las Reliquias De La Muerte Parte I (2010).avi` y un
+   `POST /Library/Refresh` reindexó el fichero: ahora es *«Harry Potter y las
+   Reliquias de la Muerte - Parte 1»* (2010, `Tmdb 12444`, `Imdb tt0926084`) con
+   póster. La identificación correcta se verificó antes contra
+   `POST /Items/RemoteSearch/Movie`.
+2. **Dos copias de *«Ice Age: La edad de hielo»* (2002, `Tmdb 425`)**:
+   `Ice Age 1 (2002).mkv` (1,6G, 1080p HEVC) y `La Edad De Hielo (2002).mkv`
+   (14G, 4K HDR x265). Por decisión del Señor se **borró la de 14G** y se conservó
+   la de 1,6G; `GET /Items?…&SearchTerm=Ice Age` → 5 entradas sin duplicados y
+   `df -h /data` pasó de 281G a 269G usados. También se retiraron las 8 imágenes
+   complementarias huérfanas que Jellyfin había dejado junto a los dos ficheros
+   antiguos.
+
+**Hallazgo colateral — cuarta rotación del token CNI de Calico:** durante la
+verificación, `jellyfin-auto-scan-29968860` quedó en `ContainerCreating` en
+`k8s-worker-2` con `FailedCreatePodSandBox … calico … error getting ClusterInformation:
+connection is unauthorized: Unauthorized`. Los cuatro kubeconfig tenían **tres hashes
+distintos** y ninguno coincidía con el Secret `calico-cni-plugin-token`. Se aplicó el
+procedimiento documentado: copia `calico-kubeconfig.bak-20261224` en los cuatro nodos
+(D1: `k8s-master-1`, `k8s-worker-1`; D2: `k8s-master-2`, `k8s-worker-2`), sustitución
+del campo `token:` por el del Secret y verificación byte a byte contra el Secret
+(`sha256 d5d30b3c…` en el token de los 4 nodos; sin imprimir el token). Tras la rotación
+el Job `jellyfin-auto-scan-29968860` completó `1/1` con `HTTP 204`. No requirió
+reiniciar `calico-node` ni afectó a los pods en marcha.
 
 ## Lecciones Aprendidas
 
