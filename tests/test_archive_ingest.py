@@ -113,7 +113,7 @@ class ArchiveGroupsTest(unittest.TestCase):
         (self.root / "Pelicula.rar.part").touch()
         self.assertTrue(ai.is_incomplete_sibling(done))
 
-    def test_incomplete_qbittorrent_sibling(self):
+    def test_incomplete_temp_sibling(self):
         done = self.root / "Pelicula.7z"
         done.touch()
         (self.root / "Pelicula.7z.!qB").touch()

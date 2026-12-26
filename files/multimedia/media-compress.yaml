@@ -92,7 +92,7 @@ spec:
                     esac
                     echo "------------------------------------------"
                     echo "[$FOUND] $SRC ($(du -h "$SRC" | cut -f1))"
-                    # Evitar ficheros en escritura reciente (<5 min) por si qBittorrent/aMule aún escriben
+                    # Evitar ficheros en escritura reciente (<5 min) por si aMule aún escribe
                     if [ -n "$(find "$SRC" -mmin -5 -print 2>/dev/null)" ]; then
                       echo "SKIP: modificado hace <5 min, posible descarga en curso"
                       continue

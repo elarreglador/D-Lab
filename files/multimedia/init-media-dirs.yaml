@@ -23,7 +23,7 @@ spec:
               echo "Creating media directory structure..."
               mkdir -p /data/media/movies /data/media/tv /data/media/music /data/amule/incoming /data/amule/temp
               mkdir -p /data/torrents
-              # Directorio real (NO symlink) para descargar comprimidos desde qBittorrent:
+              # Directorio real (NO symlink) para depositar comprimidos a mano:
               # archive-ingest lo vigila y los extrae antes de tocar /data/media.
               mkdir -p /data/torrents/inbox
 

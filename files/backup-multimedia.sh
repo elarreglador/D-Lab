@@ -14,7 +14,7 @@ set -u
 BACKUP_DIR=/backup/multimedia
 DATE=$(date +%Y%m%d-%H%M%S)
 NS=multimedia
-APPS="qbittorrent jellyfin amule"
+APPS="jellyfin amule"
 
 HOST=$(hostname)
 case "$HOST" in
@@ -33,7 +33,7 @@ for app in $APPS; do
     continue
   fi
 
-  # qBittorrent/Jellyfin usan /config; aMule usa /home/amule/.aMule
+  # Jellyfin usa /config; aMule usa /home/amule/.aMule
   case "$app" in
     amule) CFG=/home/amule/.aMule ;;
     *) CFG=/config ;;

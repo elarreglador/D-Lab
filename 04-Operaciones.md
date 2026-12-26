@@ -32,7 +32,7 @@
 
 - SSH hosts: D1 `192.168.1.11`, D2 `192.168.1.12`, puerto 9622 (alias `D1`/`D2` en `~/.ssh/config`); DV0 (`server`/`DV0`) en el puerto 22.
 - kubectl vía `KUBECTL_HOST` (alias `server`; p. ej. DV0 con kubeconfig a `https://10.8.0.11:6443`).
-- Servicios públicos servidos por el cluster: `elarreglador.eu` (landing, público), `grafana.elarreglador.eu`, `nodered.elarreglador.eu`, `adguard.elarreglador.eu` (con login propio) y **OpenCode** en `opencode.elarreglador.eu` (contraseña propia del servidor + emparejamiento; sin relación con la clave web compartida). Multimedia/Jellyfin/qBittorrent/aMule también tienen WebUI pública con login; MariaDB y el bot de Telegram son internos.
+- Servicios públicos servidos por el cluster: `elarreglador.eu` (landing, público), `grafana.elarreglador.eu`, `nodered.elarreglador.eu`, `adguard.elarreglador.eu` (con login propio) y **OpenCode** en `opencode.elarreglador.eu` (contraseña propia del servidor + emparejamiento; sin relación con la clave web compartida). Multimedia/Jellyfin/aMule también tienen WebUI pública con login; MariaDB y el bot de Telegram son internos.
 
 ### Requisitos de operación (hosts)
 
@@ -309,7 +309,7 @@ Tras este paso, **el portátil del señor (y el agente que corre en él) deja de
 
 **Estado `(verificado 2026-12-14)`**:
 - SSH solo con clave: `/etc/ssh/sshd_config.d/00-hardening.conf` (`PasswordAuthentication no`, `PermitRootLogin prohibit-password`, `KbdInteractiveAuthentication no`, `X11Forwarding no`, `MaxAuthTries 3`, `LoginGraceTime 20`, `AllowUsers elarreglador`). El prefijo `00-` es obligatorio: `sshd` usa el **primer** valor leído y `50-cloud-init.conf` fija `PasswordAuthentication yes`.
-- `ufw` activo: 22/tcp, 51820/udp, 80+443/tcp, 1234/tcp, 6881 tcp+udp, 4662/tcp, 4672+4665/udp y 9100/tcp solo desde `10.8.0.0/24`. `DEFAULT_FORWARD_POLICY="ACCEPT"` para no romper el forwarding de la VPN.
+- `ufw` activo: 22/tcp, 51820/udp, 80+443/tcp, 1234/tcp, 4662/tcp, 4672+4665/udp y 9100/tcp solo desde `10.8.0.0/24` (retiradas 6881/tcp+udp con qBittorrent el 2026-12-26). `DEFAULT_FORWARD_POLICY="ACCEPT"` para no romper el forwarding de la VPN.
 - `fail2ban` con jail `sshd` (`maxretry 3`, baneo incremental desde 1 h).
 - Journald limitado a 200 MB; `ModemManager`, `multipathd`, `udisks2` y `fwupd` enmascarados.
 - Copia de la configuración previa: `~/hardening-backup-20261214` en DV0.

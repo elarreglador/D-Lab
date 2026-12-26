@@ -309,6 +309,8 @@ Una vez autenticado, la página principal (`/`) muestra una tabla con los dispos
 
 # Ancho de banda y límites P2P para priorizar multimedia (`verificado 2026-09-01`)
 
+> **Estado 2026-12-26**: qBittorrent se retiró definitivamente del clúster (sin uso, `CrashLoopBackOff` y 232 Mbit/s de límite ya no aplicables). La política P2P vigente es únicamente la de **aMule (`4880 KiB/s` = 40 Mbit/s down/up)**; los comandos y la tabla de qBittorrent de esta sección son el registro histórico de la medición de fibra. El puerto público `6881` (DV0 nginx stream + ufw, D1 proxies LXD) y el Service `qbittorrent-torrent` también se desmantelaron.
+
 **Línea DIGI** FIBRA `AS57269 DIGI SPAIN TELECOM` (verificado con `curl https://ipinfo.io/ip` y `curl https://ifconfig.me`).
 
 Medición cableada desde D1/D2 (no G9 WiFi, limitado a ~228 Mbit/s):

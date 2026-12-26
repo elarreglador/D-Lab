@@ -8,7 +8,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [jellyfin, qbittorrent, amule]
+        values: [jellyfin, amule]
   policyTypes:
     - Ingress
   ingress:
@@ -23,17 +23,6 @@ spec:
       ports:
         - protocol: TCP
           port: 8096
-    # ingress-nginx → qbittorrent 8080
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: ingress-nginx
-      ports:
-        - protocol: TCP
-          port: 8080
     # ingress-nginx → amule 4711
     - from:
         - namespaceSelector:
@@ -45,15 +34,13 @@ spec:
       ports:
         - protocol: TCP
           port: 4711
-    # LAN directa a los 3 servicios
+    # LAN directa a los 2 servicios
     - from:
         - ipBlock:
             cidr: 192.168.1.0/24
       ports:
         - protocol: TCP
           port: 8096
-        - protocol: TCP
-          port: 8080
         - protocol: TCP
           port: 4711
     # Scanner interno (CronJob jellyfin-auto-scan) y herramientas del mismo namespace
@@ -63,27 +50,7 @@ spec:
         - protocol: TCP
           port: 8096
         - protocol: TCP
-          port: 8080
-        - protocol: TCP
           port: 4711
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: qbittorrent-allow-torrent
-  namespace: multimedia
-spec:
-  podSelector:
-    matchLabels:
-      app: qbittorrent
-  policyTypes:
-    - Ingress
-  ingress:
-    - ports:
-        - protocol: TCP
-          port: 6881
-        - protocol: UDP
-          port: 6881
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

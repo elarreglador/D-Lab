@@ -1,9 +1,10 @@
 #!/bin/bash
 # Despliegue del stack multimedia simplificado en el namespace "multimedia".
 #
-# Stack: qBittorrent (torrent, WebUI torrent.elarreglador.eu) + aMule
-# (eDonkey/KAD, WebUI amule.elarreglador.eu) → Jellyfin (jellyfin.elarreglador.eu).
-# Cadena anterior Jellyseerr→*arr→Prowlarr→FlareSolverr retirada el 2026-08-29.
+# Stack: aMule (eDonkey/KAD, WebUI amule.elarreglador.eu) → Jellyfin (jellyfin.elarreglador.eu).
+# Cadena anterior Jellyseerr→*arr→Prowlarr→FlareSolverr retirada el 2026-08-29;
+# qBittorrent retirado el 2026-12-26 (sin uso y CrashLoopBackOff preexistente).
+# /data/torrents se conserva como inbox de archive-ingest (ver init-media-dirs.yaml).
 # Ejecutar desde la raíz del repo.
 #
 # Uso:
@@ -14,7 +15,7 @@
 #   AMULE_WEB_PWD  password WebUI aMule (opcional; si se omite amule arranca sin auth)
 #   AMULE_EC_PWD   password EC aMule (opcional)
 #
-# Nota: los puertos P2P (qB 6881, aMule 4662/4672/4665) expuestos por la cadena
+# Nota: los puertos P2P de aMule (4662/4672/4665) expuestos por la cadena
 # pública se documentan en 01-Network.md (LXC proxy devices en D1 + nginx stream en DV0).
 
 set -euo pipefail
@@ -24,7 +25,7 @@ MM="$BASE/files/multimedia"
 KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="multimedia"
 
-echo "[1/5] Aplicando namespace y almacenamiento (media-data + qbittorrent/jellyfin/amule + jellyfin local)..."
+echo "[1/5] Aplicando namespace y almacenamiento (media-data + jellyfin/amule + jellyfin local)..."
 cat "$MM/namespace.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/storage.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 # PVs locales para jellyfin-config (móvil con paracaídas)
@@ -142,8 +143,8 @@ else
 fi
 
 echo
-echo "[3/5] Desplegando aplicaciones (qbittorrent, jellyfin, amule)..."
-for app in qbittorrent jellyfin amule; do
+echo "[3/5] Desplegando aplicaciones (jellyfin, amule)..."
+for app in jellyfin amule; do
   echo "  -> $app"
   cat "$MM/$app.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 done
@@ -195,13 +196,11 @@ else
 fi
 
 echo
-echo "[4/5] Aplicando NetworkPolicies, Certificados e Ingress (jellyfin/qbittorrent/amule públicos)..."
+echo "[4/5] Aplicando NetworkPolicies, Certificados e Ingress (jellyfin/amule públicos)..."
 cat "$MM/networkpolicy-multimedia.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/networkpolicy-acme-http01.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/certificate-jellyfin.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/ingress-jellyfin.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
-cat "$MM/certificate-qbittorrent.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
-cat "$MM/ingress-qbittorrent.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/certificate-amule.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/ingress-amule.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
 cat "$MM/jellyfin-auto-scan.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
@@ -213,7 +212,6 @@ fi
 
 echo
 echo "[5/5] Esperando a que todos los Deployments estén listos..."
-ssh "$KUBECTL_HOST" "kubectl -n $NS rollout status deploy/qbittorrent --timeout=300s"
 ssh "$KUBECTL_HOST" "kubectl -n $NS rollout status deploy/jellyfin --timeout=300s"
 ssh "$KUBECTL_HOST" "kubectl -n $NS rollout status deploy/amule --timeout=300s"
 
@@ -260,7 +258,6 @@ echo "Verificación sugerida:"
 echo "  kubectl -n $NS get pods -o wide"
 echo "  kubectl -n $NS get pvc"
 echo "  curl -s -o /dev/null -w '%{http_code}' https://jellyfin.elarreglador.eu/  (login Jellyfin)"
-echo "  curl -s -o /dev/null -w '%{http_code}' https://torrent.elarreglador.eu/   (login qBittorrent)"
 echo "  curl -s -o /dev/null -w '%{http_code}' https://amule.elarreglador.eu/     (login amuleweb)"
 echo "  kubectl -n $NS get certificate"
 echo "  kubectl -n $NS get cronjob"
@@ -269,7 +266,6 @@ echo "  kubectl -n $NS logs job/amule-inbox-router-<ts>       # qué películas 
 echo "  kubectl -n $NS logs job/archive-ingest-<ts>           # comprimidos extraídos y enrutados"
 echo
 echo "Notas:"
-echo "  - qBittorrent WebUI: subir .torrent/magnet por UI (login propio, no necesita wizard)"
 echo "  - aMule: WebUI en 4711, definir incoming=/data/amule/incoming temp=/data/amule/temp"
 echo "  - aMule deja las descargas TERMINADAS en la RAÍZ de incoming. El CronJob"
 echo "    amule-inbox-router las mueve a /data/media/movies y las renombra a 'Título (Año)';"
@@ -278,10 +274,10 @@ echo "  - Comprimidos (RAR/RAR5, ZIP, 7z, tar.*): archive-ingest (*/10) vigila"
 echo "    /data/amule/incoming, /data/torrents, /data/torrents/inbox y rescata los"
 echo "    que ya cayeran en /data/media/movies; descomprime en emptyDir local,"
 echo "    clasifica a Películas/Series/Música, borra el original y lanza /Library/Refresh."
-echo "    Para evitar que un comprimido entre en la biblioteca, elige 'inbox' como"
-echo "    carpeta de destino en qBittorrent (directorio real creado por init-media-dirs)."
-echo "  - Si prefieres que el gestor escriba directamente en la subcarpeta, elige 'movies'"
+echo "    /data/torrents/inbox (directorio real creado por init-media-dirs) sigue"
+echo "    disponible como inbox alternativo para comprimidos manuales."
+echo "  - Si prefieres que aMule escriba directamente en la subcarpeta, elige 'movies'"
 echo "    en el desplegable 'Carpeta de destino' de la WebUI: el router lo detecta y no"
 echo "    hace nada (followlinks=False), pero no lo hagas: basta con el valor por defecto."
-echo "  - IPs liberadas: 192.168.1.54 (ahora amule), .55 (ahora amule-p2p), .56/.57 libres"
+echo "  - IPs liberadas: .54 (amule), .55 (amule-p2p), .56/.57, .58/.59 (antes qBittorrent)"
 echo "Los detalles viven en 03-Aplicaciones.md."

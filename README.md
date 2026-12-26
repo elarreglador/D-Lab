@@ -24,7 +24,7 @@ D-Lab aloja servicios personales que el propietario usa y vigila. Los siguientes
 | **AdGuard Home** | DNS de la LAN con filtrado de anuncios y rastreadores | con login (AdGuard) | [adguard.elarreglador.eu](https://adguard.elarreglador.eu) |
 | **OpenCode** | Asistente de programación en el cluster: proyectos nuevos, sesiones persistentes y navegación por MCP; modelos gratuitos sin cuenta | con contraseña propia (usuario `opencode`) | [opencode.elarreglador.eu](https://opencode.elarreglador.eu) |
 | **SDR** | Radio definida por software (RTL-SDR v3 + Ham It Up, `rtl_tcp`) | pública, un cliente a la vez | `sdr.elarreglador.eu:1234` |
-| **Multimedia** *(ej.)* | Jellyfin + qBittorrent (torrent) + aMule (eDonkey/KAD) — simplificado 2026-08-29, retirados Jellyseerr/Sonarr/Radarr/Prowlarr/FlareSolverr/es-badge | solo en casa (LAN) + WebUI públicas con login | `192.168.1.53` Jellyfin, `192.168.1.58` qBittorrent, `192.168.1.54` aMule (MetalLB) |
+| **Multimedia** *(ej.)* | Jellyfin + aMule (eDonkey/KAD) — simplificado 2026-08-29 y 2026-12-26 (retirados qBittorrent, Jellyseerr/Sonarr/Radarr/Prowlarr/FlareSolverr/es-badge) | solo en casa (LAN) + WebUI públicas con login | `192.168.1.53` Jellyfin, `192.168.1.54` aMule (MetalLB); libres .55–.59 |
 | **Telegram bot** *(ej.)* | Notificaciones internas del cluster | interno (sin ingress) | `telegram-bot.pods.svc:8080` |
 | **MariaDB** | Base de datos interna de los servicios | interna | sin acceso exterior |
 

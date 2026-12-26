@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Descomprime archivos terminados de aMule/qBittorrent y los enruta a Jellyfin.
+"""Descomprime comprimidos terminados en los inboxes y los enruta a Jellyfin.
 
 CronJob independiente (no modifica amule-inbox-router ni amule-music-organizer):
   1. Detecta comprimidos completos y estables en los inboxes configurados.
@@ -160,12 +160,12 @@ def report_error(state, path, reason):
 
 # --- Detección de comprimidos y multi-partes ---------------------------------
 def is_incomplete_sibling(path):
-    """aMule (.part) y qBittorrent (.!qB) nunca tocan el fichero final."""
+    """Los sufijos temporales de descarga (.part, .!qB) nunca tocan el fichero final."""
     full = path.name.lower()
     bases = (full, full.rsplit(".", 1)[0])
     for candidate in path.parent.iterdir():
         name = candidate.name.lower()
-        # aMule: <nombre.ext>.part ; qBittorrent: <nombre.ext>.!qB
+        # <nombre.ext>.part / <nombre.ext>.!qB indican descarga aún en curso
         if any(name == b + ".part" or name.startswith(b + ".part.") for b in bases):
             return True
         if any(name == b + ".!qb" for b in bases):

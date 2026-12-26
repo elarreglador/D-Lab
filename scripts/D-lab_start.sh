@@ -253,7 +253,7 @@ wait_multimedia_workloads() {
   local failed=()
   log "Esperando workloads multimedia (rollout status)..."
   local app
-  for app in flaresolverr prowlarr sonarr radarr qbittorrent jellyfin jellyseerr; do
+  for app in jellyfin amule; do
     if ! $SSH "$KUBECTL_HOST" "kubectl -n multimedia rollout status deployment/$app --timeout=180s" >/dev/null 2>&1; then
       failed+=("multimedia/$app")
     fi
@@ -263,7 +263,7 @@ wait_multimedia_workloads() {
     printf '       - %s\n' "${failed[@]}" >&2
     exit 1
   fi
-  ok "Workloads multimedia listos (7 deployments)"
+  ok "Workloads multimedia listos (2 deployments)"
 }
 
 http_check() {

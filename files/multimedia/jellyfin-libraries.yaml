@@ -4,7 +4,7 @@
 # base de datos y solo las expone por API. La versión anterior de este manifiesto escribía
 # /config/data/library.xml, que Jellyfin 12.1.0 ignora por completo (verificado 2026-10-01:
 # no existen ni library.xml ni library.db en el config). Además declaraba movies/tv en
-# /media/qbittorrent/* y /media/amule/*, rutas que jellyfin.yaml no monta.
+# /media/qbittorrent/* (histórico) y /media/amule/*, rutas que jellyfin.yaml no monta.
 #
 # Idempotente: si ya existe una librería apuntando a MUSIC_PATH, no hace nada.
 # Requiere que el token del Secret jellyfin-apikey esté registrado en la tabla ApiKeys de

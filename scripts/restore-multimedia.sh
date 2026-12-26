@@ -7,20 +7,21 @@
 #
 # Uso:
 #   ./scripts/restore-multimedia.sh <app> [timestamp]
-#   ./scripts/restore-multimedia.sh sonarr            # lista backups y pide timestamp
-#   ./scripts/restore-multimedia.sh sonarr 20260814-020000
+#   ./scripts/restore-multimedia.sh jellyfin          # lista backups y pide timestamp
+#   ./scripts/restore-multimedia.sh jellyfin 20260814-020000
 #
 # Variables de entorno (valor por defecto entre paréntesis):
 #   KUBECTL_HOST  (server)   host con kubectl configurado contra el cluster
 #
-# Apps con config respaldada: sonarr radarr prowlarr qbittorrent jellyfin jellyseerr
+# Apps con config respaldada actualmente: jellyfin amule
+# Históricos en /backup/multimedia (retirados): sonarr radarr prowlarr qbittorrent jellyseerr
 
 set -euo pipefail
 
 KUBECTL_HOST="${KUBECTL_HOST:-server}"
 NS="multimedia"
 BACKUP_DIR=/backup/multimedia
-APPS="sonarr radarr prowlarr qbittorrent jellyfin jellyseerr"
+APPS="jellyfin amule"
 
 APP="${1:-}"
 [ -z "$APP" ] && { echo "ERROR: use: $0 <app> [timestamp]"; exit 1; }

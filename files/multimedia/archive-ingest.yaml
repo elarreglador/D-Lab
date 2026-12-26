@@ -1,9 +1,9 @@
-# Descomprime comprimidos terminados de aMule/qBittorrent y los enruta a Jellyfin.
+# Descomprime comprimidos terminados en los inboxes y los enruta a Jellyfin.
 #
 # CronJob independiente: NO modifica amule-inbox-router ni amule-music-organizer.
 # Vigila /data/amule/incoming, /data/torrents (raíz), /data/torrents/inbox
 # (directorio real creado por init-media-dirs) y /data/media/movies (rescate de
-# comprimidos que qBittorrent haya escrito a través del symlink movies).
+# comprimidos caídos en la biblioteca a través del symlink movies).
 #
 # Herramientas (`verificado 2026-12-26`): el initContainer alpine:3.20 descarga
 # el binario oficial 7-Zip 26.06 (7zzs, Linux x64) y lo cachea en

@@ -44,13 +44,13 @@ spec:
               echo ""
 
               # Move existing movies
-              echo "Moving movies from qBittorrent..."
+              echo "Moving movies from /data/torrents/movies..."
               if [ -d /data/torrents/movies ] && [ -n "$(find /data/torrents/movies -maxdepth 1 -type f)" ]; then
                 find /data/torrents/movies -maxdepth 1 -type f -exec mv {} /data/media/movies/ \; 2>/dev/null || true
                 echo "  ✓ Moved files from /data/torrents/movies"
               fi
 
-              echo "Moving TV shows from qBittorrent..."
+              echo "Moving TV shows from /data/torrents/tv..."
               if [ -d /data/torrents/tv ] && [ -n "$(find /data/torrents/tv -maxdepth 1 -type d)" ]; then
                 find /data/torrents/tv -maxdepth 1 -type d ! -name "tv" -exec mv {} /data/media/tv/ \; 2>/dev/null || true
                 echo "  ✓ Moved folders from /data/torrents/tv"

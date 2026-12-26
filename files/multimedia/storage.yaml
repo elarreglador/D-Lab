@@ -13,30 +13,16 @@ spec:
       storage: 400Gi
   storageClassName: nfs-storage-v4
 ---
-# PVCs NFS para los 3 servicios (qBittorrent, aMule, media-data).
-# qbittorrent-config y amule-config usan nfs-storage-v4 (NFSv4, locks integrados) y son móviles
+# PVCs NFS para los servicios activos (aMule, Jellyfin, media-data).
+# amule-config usa nfs-storage-v4 (NFSv4, locks integrados) y es móvil
 # entre workers (nodeSelector eu.elarreglador/worker=true).
 # jellyfin-config es PVC de respaldo NFS (no activo): Jellyfin usa jellyfin-config-local
 # (local-static, hostPath /srv/k8s-local/jellyfin, ver storage-local-jellyfin.yaml) desde 2026-09-06
 # por fsync ~66ms sobre Gluster-HDD (ver incidentes/20260906_jellyfin-lentitud.md).
 # Historial: los PV local-static y PVC *-config-local de sonarr/radarr/prowlarr
 # y jellyseerr se eliminaron el 2026-08-29 al simplificar el stack a
-# Jellyfin+qBittorrent+aMule (ver git log). Se liberaron las IPs .54-.57.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: qbittorrent-config
-  namespace: multimedia
-  labels:
-    app: qbittorrent
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 2Gi
-  storageClassName: nfs-storage-v4
----
+# Jellyfin+aMule (ver git log). qBittorrent se retiró el 2026-12-26.
+# Se liberaron las IPs .54-.57 y, al retirar qBittorrent, .58/.59.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

@@ -74,7 +74,7 @@ mientras que dentro del contenedor `k8s-worker-1` **no existe `/dev/dri`** (`ls:
 
 - **Recodificar `el archivo detectado` ni ninguna película concreta.** Decisión explícita del propietario (2026-10-15). El `media-compress` del `TODO.md` se deja como está y se reevaluará aparte.
 - Corregir el `media-compress` para que emita 8-bit SDR (hoy produciría HEVC 10-bit HDR, que el Fire Stick tampoco reproduce en nativo).
-- Acelerar por hardware el resto de workloads multimedia (qBittorrent y aMule no transcodifican).
+- Acelerar por hardware el resto de workloads multimedia (aMule no transcodifica).
 - Fijar el tag de la imagen `lscr.io/linuxserver/jellyfin:latest`.
 - Cambiar los límites de CPU del pod (`1500m`): con VAAPI deberían sobrar, pero no se tocan en esta spec.
 - Elegir el modelo de Fire Stick ni pedir HDR10 en lugar de SDR: la salida será SDR, segura para todos.
@@ -250,7 +250,7 @@ Decisiones tomadas **durante la implementación**, que son las que más valor ti
 
 - Recodificar `el archivo detectado` ni ninguna otra película.
 - Arreglar `media-compress` para que emita 8-bit SDR.
-- Acelerar por hardware qBittorrent o aMule.
+- Acelerar por hardware aMule.
 - Fijar el tag de la imagen de Jellyfin.
 - Subir los límites de CPU del pod.
 - Determinar el modelo de Fire Stick ni servir HDR10.
