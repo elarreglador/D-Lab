@@ -176,6 +176,23 @@ echo "  CronJob amule-inbox-router aplicado (*/10 * * * *, Forbid, activeDeadlin
 echo "  (mueve el vídeo suelto de la raíz de /data/amule/incoming a /data/media/movies"
 echo "   y lo renombra a 'Título (Año).ext'; la WebUI de aMule deja las descargas en"
 echo "   IncomingDir por defecto, así que este CronJob es lo que las hace visibles)"
+if [ -f "$MM/archive-ingest.py" ]; then
+  echo "  -> descompresión de comprimidos (ConfigMap del script + CronJob archive-ingest)..."
+  SCRIPT_B64="$(base64 -w0 "$MM/archive-ingest.py")"
+  cat <<EOF | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: archive-ingest-script
+  namespace: multimedia
+binaryData:
+  archive-ingest.py: $SCRIPT_B64
+EOF
+  cat "$MM/archive-ingest.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+  echo "  ConfigMap archive-ingest-script + CronJob archive-ingest aplicados (*/10 * * * *, Forbid, activeDeadline 1800s)"
+else
+  echo "  AVISO: files/multimedia/archive-ingest.py no existe; se omite el Job de descompresión"
+fi
 
 echo
 echo "[4/5] Aplicando NetworkPolicies, Certificados e Ingress (jellyfin/qbittorrent/amule públicos)..."
@@ -249,6 +266,7 @@ echo "  kubectl -n $NS get certificate"
 echo "  kubectl -n $NS get cronjob"
 echo "  kubectl -n $NS logs job/amule-music-organizer-<ts>   # qué canciones se han movido"
 echo "  kubectl -n $NS logs job/amule-inbox-router-<ts>       # qué películas se han movido"
+echo "  kubectl -n $NS logs job/archive-ingest-<ts>           # comprimidos extraídos y enrutados"
 echo
 echo "Notas:"
 echo "  - qBittorrent WebUI: subir .torrent/magnet por UI (login propio, no necesita wizard)"
@@ -256,6 +274,12 @@ echo "  - aMule: WebUI en 4711, definir incoming=/data/amule/incoming temp=/data
 echo "  - aMule deja las descargas TERMINADAS en la RAÍZ de incoming. El CronJob"
 echo "    amule-inbox-router las mueve a /data/media/movies y las renombra a 'Título (Año)';"
 echo "    jellyfin-auto-scan las indexa en el siguiente refresh horario. Latencia 1-70 min."
+echo "  - Comprimidos (RAR/RAR5, ZIP, 7z, tar.*): archive-ingest (*/10) vigila"
+echo "    /data/amule/incoming, /data/torrents, /data/torrents/inbox y rescata los"
+echo "    que ya cayeran en /data/media/movies; descomprime en emptyDir local,"
+echo "    clasifica a Películas/Series/Música, borra el original y lanza /Library/Refresh."
+echo "    Para evitar que un comprimido entre en la biblioteca, elige 'inbox' como"
+echo "    carpeta de destino en qBittorrent (directorio real creado por init-media-dirs)."
 echo "  - Si prefieres que el gestor escriba directamente en la subcarpeta, elige 'movies'"
 echo "    en el desplegable 'Carpeta de destino' de la WebUI: el router lo detecta y no"
 echo "    hace nada (followlinks=False), pero no lo hagas: basta con el valor por defecto."

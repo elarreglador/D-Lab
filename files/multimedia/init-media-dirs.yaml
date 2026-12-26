@@ -23,6 +23,9 @@ spec:
               echo "Creating media directory structure..."
               mkdir -p /data/media/movies /data/media/tv /data/media/music /data/amule/incoming /data/amule/temp
               mkdir -p /data/torrents
+              # Directorio real (NO symlink) para descargar comprimidos desde qBittorrent:
+              # archive-ingest lo vigila y los extrae antes de tocar /data/media.
+              mkdir -p /data/torrents/inbox
 
               # Ensure torrents subdirs are symlinks to media (idempotent)
               # If a real directory exists, migrate its content then replace with symlink
@@ -63,13 +66,23 @@ spec:
               done
 
               echo "Setting permissions..."
-              chown -R 1000:1000 /data/media /data/amule
+              # El chown/find recursivo sobre los 400 GiB de media-data tarda minutos
+              # (y bloquea el despliegue). Se ejecuta una sola vez; en redespliegues
+              # basta con los directorios de nivel superior y los symlinks.
+              MARKER=/data/.init-media-dirs-permissions-v1
+              if [ ! -f "$MARKER" ]; then
+                chown -R 1000:1000 /data/media /data/amule
+                find /data/media /data/amule -type d -exec chmod 775 {} + 2>/dev/null || true
+                find /data/media /data/amule -type f -exec chmod 664 {} + 2>/dev/null || true
+                touch "$MARKER" && chown 1000:1000 "$MARKER"
+                echo "  Permisos recursivos aplicados (marcador creado)"
+              else
+                echo "  Permisos recursivos ya aplicados (marcador presente), se omite"
+              fi
               # chown on /data/torrents must not dereference symlinks excessively
-              chown -h 1000:1000 /data/torrents/movies /data/torrents/tv 2>/dev/null || true
+              chown -h 1000:1000 /data/torrents/movies /data/torrents/tv /data/amule/incoming/movies /data/amule/incoming/tv 2>/dev/null || true
               chown -R 1000:1000 /data/torrents 2>/dev/null || true
-              find /data/media /data/amule -type d -exec chmod 775 {} + 2>/dev/null || true
-              find /data/media /data/amule -type f -exec chmod 664 {} + 2>/dev/null || true
-              chmod 775 /data/media /data/amule /data/torrents 2>/dev/null || true
+              chmod 775 /data/media /data/amule /data/torrents /data/torrents/inbox /data/amule/incoming /data/amule/temp 2>/dev/null || true
 
               echo "Verifying..."
               ls -l /data/torrents/ | grep -E "movies|tv" || true
