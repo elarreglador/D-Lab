@@ -195,6 +195,40 @@ else
   echo "  AVISO: files/multimedia/archive-ingest.py no existe; se omite el Job de descompresión"
 fi
 
+if [ -f "$MM/youtube-credentials.yaml" ]; then
+  echo "  -> credenciales de YouTube (Secret youtube-credentials)..."
+  if [ -n "${YOUTUBE_EMAIL:-}" ] && [ -n "${YOUTUBE_PASSWORD:-}" ]; then
+    ssh "$KUBECTL_HOST" "kubectl -n $NS create secret generic youtube-credentials \
+      --from-literal=YOUTUBE_EMAIL='${YOUTUBE_EMAIL}' \
+      --from-literal=YOUTUBE_PASSWORD='${YOUTUBE_PASSWORD}' \
+      --dry-run=client -o yaml | kubectl apply -f -" >/dev/null
+    echo "  Secret youtube-credentials aplicado"
+  else
+    echo "  AVISO: YOUTUBE_EMAIL/YOUTUBE_PASSWORD no definidas; se omite el Secret"
+    echo "    El CronJob de cuentos no podrá obtener comentarios de YouTube"
+  fi
+else
+  echo "  AVISO: files/multimedia/youtube-credentials.yaml no existe"
+fi
+
+if [ -f "$MM/cuentos-para-dormir.py" ]; then
+  echo "  -> cuentos para dormir (ConfigMap del script + CronJob)..."
+  SCRIPT_B64="$(base64 -w0 "$MM/cuentos-para-dormir.py")"
+  cat <<EOF | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cuentos-para-dormir-script
+  namespace: multimedia
+binaryData:
+  cuentos-para-dormir.py: $SCRIPT_B64
+EOF
+  cat "$MM/cuentos-para-dormir.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+  echo "  ConfigMap cuentos-para-dormir-script + CronJob cuentos-para-dormir aplicados (0 2 * * *, Forbid)"
+else
+  echo "  AVISO: files/multimedia/cuentos-para-dormir.py no existe; se omite el CronJob de cuentos"
+fi
+
 echo
 echo "[4/5] Aplicando NetworkPolicies, Certificados e Ingress (jellyfin/amule públicos)..."
 cat "$MM/networkpolicy-multimedia.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
@@ -226,6 +260,19 @@ if ssh "$KUBECTL_HOST" "kubectl -n $NS wait --for=condition=complete job/jellyfi
 else
   echo "  AVISO: jellyfin-init-libraries no completó; revisa 'kubectl -n $NS describe job jellyfin-init-libraries'"
   ssh "$KUBECTL_HOST" "kubectl -n $NS logs job/jellyfin-init-libraries" 2>&1 | grep -v -i "token=" | head -n 20 || true
+fi
+
+# Declarar librería "Cuentos para dormir" (vídeo). Va después de jellyfin-init-libraries
+# porque ambos necesitan la API de Jellyfin y el Secret jellyfin-apikey.
+echo
+echo "[5/5] Declarando librería 'Cuentos para dormir' en Jellyfin (POST /Library/VirtualFolders)..."
+ssh "$KUBECTL_HOST" "kubectl -n $NS delete job jellyfin-init-cuentos-libraries --ignore-not-found >/dev/null 2>&1 || true"
+cat "$MM/jellyfin-init-cuentos-libraries.yaml" | ssh "$KUBECTL_HOST" "kubectl apply -f -"
+if ssh "$KUBECTL_HOST" "kubectl -n $NS wait --for=condition=complete job/jellyfin-init-cuentos-libraries --timeout=360s" 2>/dev/null; then
+  ssh "$KUBECTL_HOST" "kubectl -n $NS logs job/jellyfin-init-cuentos-libraries" 2>&1 | grep -v -i "token=" | head -n 20
+else
+  echo "  AVISO: jellyfin-init-cuentos-libraries no completó; revisa 'kubectl -n $NS describe job jellyfin-init-cuentos-libraries'"
+  ssh "$KUBECTL_HOST" "kubectl -n $NS logs job/jellyfin-init-cuentos-libraries" 2>&1 | grep -v -i "token=" | head -n 20 || true
 fi
 
 echo

@@ -1,0 +1,115 @@
+# Descarga automática de cuentos para dormir desde YouTube (búsqueda automática,
+# sin URLs manuales). Filtra contenido inadecuado y organiza por autor en
+# /data/media/cuentos-para-dormir/<Autor>/<Cuento>.mp4.
+#
+# yt-dlp se instala por el initContainer en /opt/yt-dlp (emptyDir compartido).
+# El contenedor principal ejecuta cuentos-para-dormir.py (ConfigMap) con
+# readOnlyRootFilesystem y runAsUser 1000 (mismo UID que Jellyfin).
+#
+# Schedule: diario a las 02:00.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cuentos-para-dormir
+  namespace: multimedia
+  labels:
+    app.kubernetes.io/part-of: multimedia
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/part-of: multimedia
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            eu.elarreglador/worker: "true"
+          initContainers:
+            - name: yt-dlp-install
+              image: python:3.11-slim
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  pip install --no-cache-dir --target /opt/yt-dlp yt-dlp >/dev/null 2>&1
+                  echo "yt-dlp instalado en /opt/yt-dlp"
+              volumeMounts:
+                - name: yt-dlp
+                  mountPath: /opt/yt-dlp
+          containers:
+            - name: cuentos-para-dormir
+              image: python:3.11-slim
+              command:
+                - python
+                - /scripts/cuentos-para-dormir.py
+              env:
+                - name: JELLYFIN_URL
+                  value: "http://jellyfin:8096"
+                - name: JELLYFIN_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: jellyfin-apikey
+                      key: token
+                - name: YOUTUBE_EMAIL
+                  valueFrom:
+                    secretKeyRef:
+                      name: youtube-credentials
+                      key: YOUTUBE_EMAIL
+                - name: YOUTUBE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: youtube-credentials
+                      key: YOUTUBE_PASSWORD
+                - name: CUENTOS_ROOT
+                  value: "/data/media/cuentos-para-dormir"
+                - name: YTDLP
+                  value: "/opt/yt-dlp/bin/yt-dlp"
+                - name: MAX_POR_TERMINO
+                  value: "3"
+                - name: MAX_DURACION_SEG
+                  value: "1800"
+                # yt-dlp se instaló en /opt/yt-dlp por el initContainer; PYTHONPATH
+                # permite al ejecutable /opt/yt-dlp/bin/yt-dlp importar el módulo.
+                - name: PYTHONPATH
+                  value: "/opt/yt-dlp"
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - name: media
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+                - name: yt-dlp
+                  mountPath: /opt/yt-dlp
+                  readOnly: true
+                - name: cuentos-script
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: media
+              persistentVolumeClaim:
+                claimName: media-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
+            - name: yt-dlp
+              emptyDir:
+                sizeLimit: 200Mi
+            - name: cuentos-script
+              configMap:
+                name: cuentos-para-dormir-script
