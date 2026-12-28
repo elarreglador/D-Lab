@@ -72,8 +72,14 @@ spec:
                   value: "/data/media/cuentos-para-dormir"
                 - name: YTDLP
                   value: "/opt/yt-dlp/bin/yt-dlp"
-                - name: MAX_POR_TERMINO
+                - name: TERMINOS_POR_EJECUCION
                   value: "3"
+                - name: CANDIDATOS_POR_TERMINO
+                  value: "5"
+                - name: MAX_CANALES_CONOCIDOS
+                  value: "15"
+                - name: VIDEOS_POR_CANAL
+                  value: "5"
                 - name: MAX_DURACION_SEG
                   value: "1800"
                 # yt-dlp se instaló en /opt/yt-dlp por el initContainer; PYTHONPATH
