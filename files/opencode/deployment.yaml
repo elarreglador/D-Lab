@@ -62,6 +62,31 @@ spec:
               exec /opt/gitroot/usr/bin/git "$@"
               WRAP
               chmod +x /opt/gitroot/bin/git
+              # Configurar git para usar el token de GitHub automáticamente.
+              # El credential helper usa GITHUB_TOKEN para autenticar push/pull.
+              mkdir -p /opt/gitroot/etc
+              cat > /opt/gitroot/etc/gitconfig <<'GITCONFIG'
+              [credential "https://github.com"]
+                  helper = !/opt/gitroot/bin/git-credential-github
+              [credential]
+                  helper = store --file=/dev/null
+              GITCONFIG
+              # Script del credential helper que inyecta el token.
+              cat > /opt/gitroot/bin/git-credential-github <<'CREDHELPER'
+              #!/bin/sh
+              # GitHub credential helper: usa GITHUB_TOKEN del entorno.
+              # Lee operation desde stdin y devuelve credenciales.
+              case "$1" in
+                get)
+                  echo "username=${GITHUB_USER:-elarreglador}"
+                  echo "password=${GITHUB_TOKEN}"
+                  ;;
+                store|erase)
+                  # No hacer nada: el token viene del Secret de Kubernetes.
+                  ;;
+              esac
+              CREDHELPER
+              chmod +x /opt/gitroot/bin/git-credential-github
           volumeMounts:
             - name: gitroot
               mountPath: /opt/gitroot
@@ -163,7 +188,10 @@ spec:
               value: tcp:192.168.1.32:5037
             # Herramientas persistentes en PVC + git wrapper; nada depende de root FS.
             - name: PATH
-              value: /home/opencode/.local/tools/bin:/home/opencode/.local/tools/usr/bin:/home/opencode/.local/tools/sbin:/home/opencode/.local/tools/usr/sbin:/opt/gitroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+              value: /opt/gitroot/bin:/home/opencode/.local/tools/bin:/home/opencode/.local/tools/usr/bin:/home/opencode/.local/tools/sbin:/home/opencode/.local/tools/usr/sbin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            # Git: usar el gitconfig del initContainer con credential helper para GitHub.
+            - name: GIT_CONFIG_GLOBAL
+              value: /opt/gitroot/etc/gitconfig
             - name: LD_LIBRARY_PATH
               value: /home/opencode/.local/tools/usr/lib:/home/opencode/.local/tools/lib
             - name: PKG_CONFIG_PATH
@@ -186,6 +214,13 @@ spec:
                 secretKeyRef:
                   name: provisioner-auth
                   key: PROVISION_API_TOKEN
+            # Clave de Gemini para el proveedor Google nativo. El proveedor
+            # la detecta por la env GEMINI_API_KEY (auth vía x-goog-api-key).
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gemini-api-key
+                  key: GEMINI_API_KEY
             # Admin API de Node-RED para la skill nodered-admin. No se concede
             # acceso Kubernetes; la contraseña solo vive en Secret y no se imprime.
             - name: NODERED_ADMIN_URL
@@ -197,6 +232,15 @@ spec:
                 secretKeyRef:
                   name: nodered-agent-auth
                   key: NODERED_ADMIN_PASSWORD
+            # Token de GitHub para operaciones git push/pull y API de GitHub.
+            # El agente lo usa para gestionar repositorios en github.com/elarreglador.
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: github-token
+                  key: token
+            - name: GITHUB_USER
+              value: elarreglador
           # Cuenta limitada del agente en Vaultwarden (skill vaultwarden).
           # Las claves VAULTWARDEN_* viven en el Secret, nunca en el repo.
           envFrom:

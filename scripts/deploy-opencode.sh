@@ -18,6 +18,7 @@
 #   KUBECTL_HOST  (server) host con kubectl configurado contra el cluster
 #   OPENCODE_ENV_FILE (info_sensible/opencode.env) fichero gitignored
 #   NODERED_AGENT_ENV_FILE (info_sensible/nodered-agent.env) fichero gitignored
+#   GEMINI_ENV_FILE (info_sensible/gemini.env) fichero gitignored
 #
 # Requiere OPENCODE_PASSWORD=<contraseña larga> en OPENCODE_ENV_FILE.
 # Requiere NODERED_OPENCODE_PASSWORD=<contraseña larga> para usuario Node-RED
@@ -38,10 +39,15 @@ NS="opencode"
 ENV_FILE="${OPENCODE_ENV_FILE:-$BASE/info_sensible/opencode.env}"
 NODERED_AGENT_ENV_FILE="${NODERED_AGENT_ENV_FILE:-$BASE/info_sensible/nodered-agent.env}"
 VAULT_AGENT_ENV_FILE="${VAULT_AGENT_ENV_FILE:-$BASE/info_sensible/vaultwarden-agent.env}"
+GEMINI_ENV_FILE="${GEMINI_ENV_FILE:-$BASE/info_sensible/gemini.env}"
 MANIFESTS="pvc.yaml configmap.yaml rbac.yaml deployment.yaml service.yaml certificate.yaml ingress.yaml networkpolicy.yaml"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "ERROR: no existe $ENV_FILE (gitignored). Debe contener OPENCODE_PASSWORD." >&2
+  exit 1
+fi
+if [[ ! -f "$GEMINI_ENV_FILE" ]]; then
+  echo "ERROR: no existe $GEMINI_ENV_FILE (gitignored). Debe contener GEMINI_API_KEY." >&2
   exit 1
 fi
 
@@ -131,6 +137,11 @@ if [[ -f "$PROV_FILE" ]]; then
 else
   echo "AVISO: no hay $PROV_FILE; el pod no podrá usar el MCP de aprovisionamiento." >&2
 fi
+
+# Clave de Gemini para el proveedor Google nativo (auth vía GEMINI_API_KEY).
+cat "$GEMINI_ENV_FILE" \
+  | ssh "$KUBECTL_HOST" "kubectl -n $NS create secret generic gemini-api-key --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -"
+
 # Secret separado, no K8s API desde el pod. No imprimir NODERED_ADMIN_PASSWORD.
 printf 'NODERED_ADMIN_PASSWORD=%s\n' "$NODERED_OPENCODE_PASSWORD" \
   | ssh "$KUBECTL_HOST" "kubectl -n $NS create secret generic nodered-agent-auth --from-env-file=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -"

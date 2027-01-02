@@ -72,9 +72,16 @@ data:
       namespace `opencode` (su propia configuración) y no borre PVCs, Secrets
       ni datos sin confirmación explícita del usuario.
     - `git` está disponible en el PATH (lo instala un initContainer desde
-      `alpine/git`). Úselo para clonar, inspeccionar y preparar cambios en su
-      workspace `/home/opencode`. `git push` está permitido, pero no lo ejecute
-      sin petición explícita: no haga commits ni pushes por iniciativa propia.
+      `alpine/git`). Está configurado para autenticar automáticamente con GitHub
+      usando el token del Secret `github-token`. Puede hacer `git clone`, `git
+      push`, `git pull` y otras operaciones con repositorios de
+      `https://github.com/elarreglador` sin configurar credenciales manualmente.
+      También puede usar la API de GitHub con `curl` y el token de la variable
+      de entorno `GITHUB_TOKEN` (ejemplo: `curl -H "Authorization: Bearer
+      $GITHUB_TOKEN" https://api.github.com/user/repos` para crear repositorios).
+      Úselo para clonar, inspeccionar y preparar cambios en su workspace
+      `/home/opencode`. No haga commits ni pushes por iniciativa propia sin
+      petición explícita del usuario.
     - El teléfono Android del laboratorio se gestiona por `adb` (cliente en el
       PATH y `ADB_SERVER_SOCKET` ya configurada; única excepción de la
       NetworkPolicy hacia la LAN). Úselo con la skill `android-phone`: sin
